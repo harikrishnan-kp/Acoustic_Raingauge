@@ -1,11 +1,14 @@
 from __future__ import annotations
 
+import csv
 import logging
-import sys
 import os
-from datetime import datetime
+import sys
+from datetime import datetime, timedelta
 
 from utils.dir import get_logs_dir
+
+CSV_TIME_FORMAT = "%Y-%m-%d %H:%M:%S.%f"
 
 
 class ColorFormatter(logging.Formatter):
@@ -29,16 +32,17 @@ class ColorFormatter(logging.Formatter):
 
     def format(self, record: logging.LogRecord) -> str:
         level_color = self.COLORS.get(record.levelno, "")
-        level_name = record.levelname
         asctime = self.formatTime(record, "%Y-%m-%d %H:%M:%S")
-
-        return (
+        message = (
             f"{asctime} "
             f"{self.MAGENTA}[{self.repo_name}]{self.RESET} "
-            f"{level_color}[{level_name}]{self.RESET} "
+            f"{level_color}[{record.levelname}]{self.RESET} "
             f"{self.BLUE}[{record.name}]{self.RESET} "
             f"{record.getMessage()}"
         )
+        if record.exc_info:
+            message += "\n" + self.formatException(record.exc_info)
+        return message
 
 
 def _resolve_log_level() -> int:
@@ -47,12 +51,9 @@ def _resolve_log_level() -> int:
     Accepts both numeric strings (``"10"``) and level names (``"DEBUG"``).
     Falls back to ``logging.INFO`` when the variable is unset or invalid.
     """
-
     env = os.environ.get("LOG_LEVEL", "").strip().upper()
     if not env:
         return logging.INFO
-
-    # Try numeric first, then name-based lookup.
     try:
         return int(env)
     except ValueError:
@@ -60,14 +61,18 @@ def _resolve_log_level() -> int:
 
 
 def configure_logging(
-    *, level: int | None = None, repo_name: str = "Acoustic Raingauge"
+    *,
+    level: int | None = None,
+    repo_name: str = "Acoustic Raingauge",
+    log_file: str | None = None,
 ) -> None:
     """Configure application logging.
 
     When *level* is ``None`` the ``LOG_LEVEL`` environment variable is
     consulted; if that is also unset the default ``logging.INFO`` is used.
+    If *log_file* is given, logs are also appended to that file in the
+    logs directory.
     """
-
     if level is None:
         level = _resolve_log_level()
 
@@ -77,47 +82,47 @@ def configure_logging(
     root_logger = logging.getLogger()
     root_logger.setLevel(level)
 
-    # Prevent duplicate handlers when configure_logging()
-    # is called multiple times.
+    # Prevent duplicate handlers when configure_logging() is called multiple times.
     root_logger.handlers.clear()
     root_logger.addHandler(handler)
 
-
-def initialize_logging(audio_log_filename, start_time, total_samples):
-    logging.basicConfig(
-        filename=os.path.join(get_logs_dir(), audio_log_filename),
-        filemode="a+",
-        format="%(message)s",
-    )
-    logger = logging.getLogger()
-    logger.setLevel(logging.INFO)
-    logger.info("*******************************************************")
-    logger.info(f"Started data logging at {start_time}\n")
-    logger.info(f"Total number of samples to be recorded: {total_samples}\n")
-    return logger
+    if log_file:
+        file_handler = logging.FileHandler(os.path.join(get_logs_dir(), log_file))
+        file_handler.setFormatter(
+            logging.Formatter("%(asctime)s [%(levelname)s] [%(name)s] %(message)s")
+        )
+        root_logger.addHandler(file_handler)
 
 
-def log_time_remaining(logger, end_time):
-    time_left = end_time - datetime.now()
-    days = time_left.days
+def log_time_remaining(logger: logging.Logger, end_time: datetime) -> None:
+    time_left = max(end_time - datetime.now(), timedelta(0))
     hours, remainder = divmod(time_left.seconds, 3600)
     minutes, seconds = divmod(remainder, 60)
-    log_message = f"Time left: {days} days {hours} hours {minutes} minutes and {seconds} seconds\n"
-    logger.info(log_message)
+    logger.info(
+        "Time left: %d days %d hours %d minutes and %d seconds",
+        time_left.days, hours, minutes, seconds,
+    )
 
 
-def write_rain_data_to_csv(result_data, rain_log_filename):
-    result_df = pd.DataFrame(result_data)
-    result_df.to_csv(os.path.join(get_logs_dir(), rain_log_filename), index=False)
+def format_csv_time(time: datetime) -> str:
+    """Timestamp format expected by the data preprocessing scripts."""
+    return time.strftime(CSV_TIME_FORMAT)
 
 
-def save_csv(self, time, rain, file_name, session_dir):
-    file_exists = os.path.isfile(os.path.join(session_dir, file_name))
-
-    with open(csv_path, "a", newline="") as csv_file:
+def append_csv(file_path, header: list, row: list) -> None:
+    """Append one row to a CSV file, writing the header if the file is new."""
+    file_exists = os.path.isfile(file_path)
+    with open(file_path, "a", newline="") as csv_file:
         writer = csv.writer(csv_file)
-
         if not file_exists:
-            writer.writerow(["time", "rainfall"])
+            writer.writerow(header)
+        writer.writerow(row)
 
-        writer.writerow([time, rain])
+
+def save_csv(time: datetime, rain: float, file_name: str, session_dir) -> None:
+    """Append a (time, rainfall) row to ``session_dir/file_name``."""
+    append_csv(
+        os.path.join(session_dir, file_name),
+        ["time", "rainfall"],
+        [format_csv_time(time), rain],
+    )
