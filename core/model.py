@@ -1,35 +1,55 @@
-import os
+import logging
+from pathlib import Path
+from typing import Optional, Sequence
 
 import librosa
 import numpy as np
+from keras.layers import LSTM, Conv2D, Dense, Input, MaxPooling2D, Reshape
 from keras.models import Sequential
-from keras.layers import Conv2D, MaxPooling2D, LSTM, Dense, Reshape, Input
 
+from utils.dir import get_model_dir
 from utils.helper import config
-from utils.dir import get_weights_dir
+
+logger = logging.getLogger(__name__)
 
 
 class RainfallEstimator:
-    def __init__(self):
-        self.model = self.load_model(config["infer_model_name"])
+    """
+    CNN + LSTM regressor that estimates rainfall (mm) from the magnitude STFT
+    of ``seq_len`` audio samples (171 s @ 8 kHz -> 1025 x 2672 spectrogram).
+    """
+
+    INPUT_SHAPE = (1025, 2672, 1)
+
+    def __init__(self, weight_file: Optional[str] = None, seq_len: Optional[int] = None,
+                 sampling_rate: Optional[int] = None):
+        self.seq_len = int(seq_len or config["seq_len"])
+        self.sampling_rate = int(sampling_rate or config["sampling_rate"])
+        self.model = self.load_model(weight_file or config["infer_model_name"])
 
     def load_model(self, weight_file: str):
         """
-        Loads deep learning model, build it and loads weights
+        Build the network and load trained weights. Relative names are
+        resolved against the ``model/`` directory.
         """
-        weight = os.path.join(get_weights_dir, weight_file)
-        model = lstm_withcnn()
-        model.build(input_shape=config["stft_shape"])
-        model.load_weights(weight)
+        weight_path = Path(weight_file)
+        if not weight_path.is_absolute():
+            weight_path = get_model_dir() / weight_path
+        if not weight_path.exists():
+            raise FileNotFoundError(f"Model weights not found: {weight_path}")
+
+        model = self.lstm_withcnn()
+        model.load_weights(str(weight_path))
+        logger.info("Loaded model weights from %s", weight_path)
         return model
 
-    @staticmethod
-    def lstm_withcnn():
+    @classmethod
+    def lstm_withcnn(cls):
         """
-        Creates and returns LSTM models with Conv and Dense blocks
+        Create the LSTM model with Conv and Dense blocks (same as training).
         """
         model = Sequential()
-        model.add(Input((1025, 2672, 1)))
+        model.add(Input(cls.INPUT_SHAPE))
         model.add(Conv2D(64, kernel_size=(8, 8), activation="relu"))
         model.add(MaxPooling2D(pool_size=(8, 8)))
         model.add(Conv2D(32, kernel_size=(4, 4), activation="relu"))
@@ -43,31 +63,46 @@ class RainfallEstimator:
         model.add(Dense(1))
         return model
 
-    def combine_audios(self, file_paths: list) -> np.ndarray:
+    def combine_audios(self, file_paths: Sequence[str]) -> np.ndarray:
         """
-        Combines various audio files in their chronological order
-        based on list of audio file paths provided
+        Load and concatenate audio files in the given (chronological) order.
         """
-        audio = np.array([])
-        for file_path in file_paths:
-            audio_segment, _ = librosa.load(file_path, sr=int(config["sampling_rate"]))
-            audio = np.append(audio, audio_segment)
-        return audio
+        segments = [librosa.load(fp, sr=self.sampling_rate)[0] for fp in file_paths]
+        if not segments:
+            return np.array([], dtype=np.float32)
+        return np.concatenate(segments)
 
-    def extract_stft(self, raw_data: np.ndarray) -> np.ndarray:
+    def prepare_input(self, audio: np.ndarray) -> np.ndarray:
         """
-        Calculates and returns STFT on raw input audio provided
+        Fit audio to exactly ``seq_len`` samples. Like the training data, the
+        most recent ``seq_len`` samples of the window are used; short input is
+        zero-padded at the start.
         """
-        Zxx = librosa.stft(raw_data)
-        stft_sample = np.abs(Zxx)
-        return stft_sample[np.newaxis, :, :]
+        audio = np.asarray(audio, dtype=np.float32).ravel()
+        if len(audio) >= self.seq_len:
+            return audio[-self.seq_len :]
+        logger.warning("Audio has %d samples, padding to %d", len(audio), self.seq_len)
+        return np.pad(audio, (self.seq_len - len(audio), 0))
 
-    def estimate_rainfall(self, file_paths: list) -> float:
+    @staticmethod
+    def extract_stft(raw_data: np.ndarray) -> np.ndarray:
         """
-        Computed the models prediction on input data provided
+        Magnitude STFT shaped (1, freq, time, 1) for the model.
         """
-        audio = self.combine_audios(file_paths)
-        audio = audio[: config["seq_len"]]
-        stft_sample = self.extract_stft(audio)
-        y_pred = self.model.predict(stft_sample, verbose=0)[0][0]
-        return y_pred
+        stft_sample = np.abs(librosa.stft(raw_data))
+        return stft_sample[np.newaxis, :, :, np.newaxis]
+
+    def estimate_rainfall(self, audio: np.ndarray) -> float:
+        """
+        Estimate rainfall (mm) for one window of float32 audio samples.
+        Negative predictions are clipped to 0.
+        """
+        stft_sample = self.extract_stft(self.prepare_input(audio))
+        y_pred = float(self.model.predict(stft_sample, verbose=0)[0][0])
+        return max(0.0, y_pred)
+
+    def estimate_rainfall_from_files(self, file_paths: Sequence[str]) -> float:
+        """
+        Estimate rainfall from a list of chronologically ordered wav files.
+        """
+        return self.estimate_rainfall(self.combine_audios(file_paths))
