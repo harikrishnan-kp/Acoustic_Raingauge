@@ -1,20 +1,33 @@
+import logging
+import threading
+from datetime import datetime, timedelta
 from os import path
-from datetime import datetime
-import csv
 
 import RPi.GPIO as GPIO
-import influxdb_client
-from influxdb_client.client.write_api import SYNCHRONOUS
-from requests.exceptions import ConnectionError
 
-from utils.helper import load_config, time_stamp_fnamer
+from utils.connectivity import Connectivity
 from utils.dir import create_folder, get_logs_dir
+from utils.helper import time_stamp_fnamer
 from utils.logging import save_csv
+
+logger = logging.getLogger(__name__)
 
 
 class DavisRainGauge:
+    """
+    Davis AeroCone tipping-bucket rain gauge on a GPIO interrupt pin.
 
-    def __init__(self, interrupt_pin: int = 13, logging_interval: int = 180):
+    Every ``logging_interval`` seconds the tip count is converted to mm,
+    appended to ``logs/<session>/davis_label.csv`` (labels for training) and
+    sent through the "mechanical" device connectivity.
+    """
+
+    BUCKET_SIZE_MM = 0.2
+    # More tips than this in one interval are treated as spurious and dropped.
+    MAX_TIPS_PER_INTERVAL = 50
+    LABEL_FILE = "davis_label.csv"
+
+    def __init__(self, interrupt_pin: int = 13, logging_interval: int = 180, send_data: bool = True):
         self.dt_start = datetime.now()
         self.session_dir = path.join(get_logs_dir(), time_stamp_fnamer(self.dt_start))
         create_folder(self.session_dir)
@@ -22,87 +35,78 @@ class DavisRainGauge:
         self.interrupt_pin = interrupt_pin
         self.logging_interval = logging_interval
 
-        self.Bucket_size_mm = 0.2
         self.count = 0
         self.count_lock = threading.Lock()
+        self._stop = threading.Event()
+
+        self.connectivity = None
+        if send_data:
+            try:
+                self.connectivity = Connectivity("mechanical")
+            except Exception:
+                logger.exception("Mechanical gauge connectivity unavailable, logging to CSV only")
+
         self._setup_gpio()
 
-    def _setup_gpio(self):
+    def _setup_gpio(self) -> None:
         GPIO.setmode(GPIO.BCM)
-        GPIO.setup(interrupt_pin, GPIO.IN, pull_up_down=GPIO.PUD_OFF)
-        GPIO.add_event_detect(interrupt_pin, GPIO.RISING, callback=bucket_tipped, bouncetime=50)
+        GPIO.setup(self.interrupt_pin, GPIO.IN, pull_up_down=GPIO.PUD_OFF)
+        GPIO.add_event_detect(self.interrupt_pin, GPIO.RISING, callback=self.bucket_tipped, bouncetime=50)
 
-    def reset_count(self):
+    def reset_count(self) -> None:
         with self.count_lock:
             self.count = 0
-    
-    def bucket_tipped(self, channel):
+
+    def bucket_tipped(self, channel) -> None:
         with self.count_lock:
             self.count += 1
-            
-            # workaround for error tipps
-            if self.count > 50:
-                self.reset_count()
+            # workaround for erroneous tips
+            if self.count > self.MAX_TIPS_PER_INTERVAL:
+                logger.warning("More than %d tips in one interval, resetting count", self.MAX_TIPS_PER_INTERVAL)
+                self.count = 0
+        logger.debug("Bucket tipped")
 
-        print("Bucket Tipped")
-    
-    def write_influxdb(self, rain: float) -> bool:
-        try:
-            name = "rainpi_mech"
-            location = "greenfield tvm"
-
-            influxdb_config = load_config("influxdb_api.yaml")
-
-            client = influxdb_client.InfluxDBClient(
-                url=influxdb_config["url"],
-                token=influxdb_config[name]["token"],
-                org=influxdb_config["org"],
-                timeout=30_000,
-            )
-
-            write_api = client.write_api(write_options=SYNCHRONOUS)
-            point = (
-                influxdb_client.Point("pi_davis_raingauge")
-                .tag("location", location)
-                .field("rain", rain)
-            )
-
-            write_api.write(
-                bucket=influxdb_config[name]["bucket"],
-                org=influxdb_config["org"],
-                record=point,
-            )
-
-            client.close()
-            return True
-
-        except ConnectionError as exc:
-            print(f"Connection failed: {exc}")
-            return False
-
-    def calculate_rainfall(self):
+    def calculate_rainfall(self) -> float:
         with self.count_lock:
-            return self.count * self.Bucket_size_mm
+            return round(self.count * self.BUCKET_SIZE_MM, 2)
 
-    def run(self):
+    def read_and_reset(self) -> float:
+        """Atomically read the rainfall since the last call and reset the count."""
+        with self.count_lock:
+            rainfall = round(self.count * self.BUCKET_SIZE_MM, 2)
+            self.count = 0
+        return rainfall
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def run(self) -> None:
         next_log_time = datetime.now() + timedelta(seconds=self.logging_interval)
-
         try:
-            while True:
+            while not self._stop.is_set():
+                wait_sec = (next_log_time - datetime.now()).total_seconds()
+                if wait_sec > 0 and self._stop.wait(wait_sec):
+                    break
                 now = datetime.now()
-                if now >= next_log_time:
-                    rainfall = self.calculate_rainfall()
-                    self.reset_count()
-                    self.write_influxdb(rainfall)
-                    save_csv(now, rainfall, "davis_label.csv", self.session_dir)
-                    next_log_time += timedelta(seconds=self.logging_interval)
-                    
-        except KeyboardInterrupt:
-            print("Stopping rain gauge")
-
+                rainfall = self.read_and_reset()
+                save_csv(now, rainfall, self.LABEL_FILE, self.session_dir)
+                logger.info("Mechanical rainfall: %.2f mm", rainfall)
+                if self.connectivity is not None:
+                    self.connectivity.send_data(rainfall)
+                next_log_time += timedelta(seconds=self.logging_interval)
         finally:
-            GPIO.cleanup()
+            GPIO.remove_event_detect(self.interrupt_pin)
+            GPIO.cleanup(self.interrupt_pin)
+            if self.connectivity is not None:
+                self.connectivity.close()
 
 
 if __name__ == "__main__":
-    DavisRainGauge().run()
+    from utils.logging import configure_logging
+
+    configure_logging()
+    gauge = DavisRainGauge()
+    try:
+        gauge.run()
+    except KeyboardInterrupt:
+        logger.info("Stopping rain gauge")
