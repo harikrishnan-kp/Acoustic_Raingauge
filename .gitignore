@@ -31,6 +31,4 @@ config/lorawan_keys.yaml
 config/cfg.local.json
 
 # Runtime folders created on the device
-data/
-logs/
 model/

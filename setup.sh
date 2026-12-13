@@ -114,7 +114,7 @@ create_environment() {
     if [[ "$REPO_DIR" != "$INSTALL_DIR" ]]; then
         mv "$REPO_DIR" "$INSTALL_DIR"
     fi
-    mkdir -p "$INSTALL_DIR/model" "$INSTALL_DIR/data" "$INSTALL_DIR/logs"
+    mkdir -p "$INSTALL_DIR/model"
     wget --no-check-certificate 'https://docs.google.com/uc?export=download&id=15rnz_j0QYxJM-4zMHGyLYQMw8a8ndjzs' -O "$INSTALL_DIR/model/seq_stft.hdf5"
     # wget --no-check-certificate 'https://drive.google.com/file/d/1-P7dm65AwHHd9gw4DtFe9Bf5Z1nIH1dE/view?usp=drive_link' -O "$INSTALL_DIR/model/seq_stft_enc2.hdf5"
     MODEL_NAME=$(sed -n 's/^infer_model_name: *\([^ #]*\).*/\1/p' "$INSTALL_DIR/config/config.yaml")
@@ -136,11 +136,9 @@ install_dependencies() {
     pip install --upgrade pip
     sudo apt-get install -y pkg-config
     sudo apt-get install -y libhdf5-dev
-    sudo apt install -y python3-rpi.gpio
     sudo apt install -y alsa-utils
     sudo apt install -y pulseaudio
     sudo apt-get install -y usbutils
-    sudo apt install -y i2c-tools
     sudo apt install -y raspi-config
     pip install -r "$INSTALL_DIR/requirements.txt"
     print_centered_message "INSTALLED DEPENDENCIES"
