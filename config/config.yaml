@@ -9,7 +9,7 @@ channels: 1
 
 # model (weights are loaded from model/<infer_model_name>)
 infer_interval_sec: 180    # audio window per estimate (the model was trained on 3 minute windows)
-infer_model_name: seq_stft_enc3.hdf5
+infer_model_name: seq_stft.hdf5
 seq_len: 1368000           # samples fed to the model (171 s @ 8 kHz)
 
 # reporting
