@@ -1,6 +1,6 @@
 import logging
 from pathlib import Path
-from typing import Optional, Sequence
+from typing import Optional
 
 import librosa
 import numpy as np
@@ -63,15 +63,6 @@ class RainfallEstimator:
         model.add(Dense(1))
         return model
 
-    def combine_audios(self, file_paths: Sequence[str]) -> np.ndarray:
-        """
-        Load and concatenate audio files in the given (chronological) order.
-        """
-        segments = [librosa.load(fp, sr=self.sampling_rate)[0] for fp in file_paths]
-        if not segments:
-            return np.array([], dtype=np.float32)
-        return np.concatenate(segments)
-
     def prepare_input(self, audio: np.ndarray) -> np.ndarray:
         """
         Fit audio to exactly ``seq_len`` samples. Like the training data, the
@@ -100,9 +91,3 @@ class RainfallEstimator:
         stft_sample = self.extract_stft(self.prepare_input(audio))
         y_pred = float(self.model.predict(stft_sample, verbose=0)[0][0])
         return max(0.0, y_pred)
-
-    def estimate_rainfall_from_files(self, file_paths: Sequence[str]) -> float:
-        """
-        Estimate rainfall from a list of chronologically ordered wav files.
-        """
-        return self.estimate_rainfall(self.combine_audios(file_paths))
