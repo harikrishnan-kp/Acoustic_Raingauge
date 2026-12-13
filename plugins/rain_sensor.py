@@ -2,14 +2,18 @@ import time
 
 import RPi.GPIO as GPIO
 
-from ..utils.helper import load_config
+from utils.helper import config as default_config
 
 
 class RainSensor:
-    def __init__(self, config="config.yaml"):
-        config = load_config(config)
-        self.power_pin = config["rain_sensor_power_pin"]
-        self.rain_pin = config["rain_sensor_input_pin"]
+    def __init__(self, power_pin=None, rain_pin=None):
+        self.power_pin = power_pin if power_pin is not None else default_config.get("rain_sensor_power_pin")
+        self.rain_pin = rain_pin if rain_pin is not None else default_config.get("rain_sensor_input_pin")
+        if self.power_pin is None or self.rain_pin is None:
+            raise ValueError(
+                "Rain sensor pins not set: pass them or set rain_sensor_power_pin "
+                "and rain_sensor_input_pin in config/config.yaml"
+            )
         self._setup_gpio()
 
     def _setup_gpio(self):
