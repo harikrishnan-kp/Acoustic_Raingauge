@@ -1,7 +1,9 @@
 # Run the script as service
 
 ```bash
-# create a service configuration file
+# setup.sh does this automatically by copying raingauge.service from the repo:
+sudo cp /home/pi/raingauge/raingauge.service /etc/systemd/system/
+# or create the service configuration file by hand
 sudo nano /etc/systemd/system/raingauge.service
 
 # add the following content into raingauge.service and save it
@@ -12,10 +14,13 @@ sudo nano /etc/systemd/system/raingauge.service
     After=network.target
 
     [Service]
-    ExecStart=/usr/bin/python3 /home/pi/raingauge/src/daq_pi.py
-    WorkingDirectory=/home/pi/raingauge/src
-    StandardOutput=null
+    ExecStart=/usr/bin/python3 /home/pi/raingauge/main.py
+    WorkingDirectory=/home/pi/raingauge/
+    Environment=PYTHONUNBUFFERED=1
+    StandardOutput=journal
     StandardError=journal
+    Restart=on-failure
+    RestartSec=30
     User=pi
 
     [Install]

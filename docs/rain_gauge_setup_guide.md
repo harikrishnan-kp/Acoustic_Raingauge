@@ -126,39 +126,32 @@ The complete WiringPi pin mapping can be seen [here](https://raw.githubuserconte
 | GND          | GND             | 39              |
 | 3.3V         | +3.3V           | 1               |
 
-### 12. Add influx-db yaml file (`influxdb_api.yaml`) or LoraWAN keys yaml file (`lorawan_keys.yaml`) to config folder
-Download these from `API_Keys` folder in `SWSICFOSS`  Google Drive. 
-
-### 13. Edit device details in config file
+### 12. Add device details and credentials
+Copy the template and fill in the device name, location, communication (`LORAWAN` or `WIFI`), and the InfluxDB or LoRaWAN keys for both the `acoustic` and `mechanical` devices. The keys are in the `API_Keys` folder in the `SWSICFOSS` Google Drive. `cfg.local.json` is git-ignored, so credentials are never committed.
 ```bash
-# open config.yaml
+cp /home/pi/raingauge/config/cfg.json /home/pi/raingauge/config/cfg.local.json
+nano /home/pi/raingauge/config/cfg.local.json
+```
+
+### 13. Edit general settings
+```bash
 nano /home/pi/raingauge/config/config.yaml
-
-# edit device name based on names in infulxdb or lora key files
-eg: 
-    device_name: rainpi_test
-    device_name: rainpi_x
-
-# edit device location
-eg: 
-    device_location: greenfield tvm 
-
-# edit device field deployment status
-eg:
-    field_deployed: false
+# field_deployed: false   -> training mode (save audio + Davis labels)
+# field_deployed: true    -> deployed (inference + reporting only)
+# infer_model_name        -> weight file inside /home/pi/raingauge/model/
 ```
-### 14. Setup the python script run automatically after booting 
 
-you can do this in many ways
-* Using bashrc
-* Running the script as service
- 
+### 14. Run the rain gauge as a service
+`setup.sh` installs and enables `raingauge.service`, so the gauge starts at boot. See [service_in_linux.md](help/service_in_linux.md) for details.
 ```bash
-# Append Python script execution command to .bashrc file 
-echo "python3 /home/pi/raingauge/daq_pi.py" >> ~/.bashrc
-
-# Reboot the device
-sudo reboot
+sudo systemctl start raingauge.service
+sudo systemctl status raingauge.service
+journalctl -u raingauge.service -f       # live logs
 ```
 
-
+### 15. Run the tests
+```bash
+cd /home/pi/raingauge
+python3 -m pytest              # unit + integration tests
+python3 -m pytest -m hardware  # tests that need the mic, battery monitor and LoRa radio
+```

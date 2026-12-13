@@ -40,30 +40,38 @@ The recorded WAV files are saved with a timestamp (`yyyy_mm_dd_hh_mm_ss_millisec
 2. [Rain_Data_Master_8K](https://www.kaggle.com/datasets/sajilck/rain-data-master-8k) - Contains a downsampled version of [Rain_Data_Master_2023](https://www.kaggle.com/datasets/sajilck/rain-data-master-2023) with a uniform sample rate of 8K.
 
 ## Usage
-1. `daq_pi.py` and `davis_logger.py` - These are the main script files for data acquisition and model inference. `daq_pi.py` is used for automated audio recording on Raspberry Pi and model inference. `davis_logger.py` logs data from the Davis rain gauge using the Raspberry Pi's GPIO pins. These scripts can be initiated with the `nohup` command or by adding them to the `~/.bashrc` profile.
-If added to the `~/.bashrc` profile, the script will run everytime the device boots up/user logs in/terminal opened. 
+The device runs `main.py`, which is installed as a systemd service (`raingauge.service`) by `setup.sh`.
 
 ```bash
-nohup home/pi/raingauge/src/daq_pi.py &
-nohup /home/pi/raingauge/src/davis_logger.py &
+sudo systemctl start raingauge.service    # start
+journalctl -u raingauge.service -f        # follow logs
+python3 main.py                           # or run in the foreground
 ```
 
-OR
+`main.py` records audio continuously and estimates rainfall from every 180 s window. Every `db_write_interval_min` it sends the estimate to InfluxDB or LoRaWAN, along with battery data. Rain is reported only if the moisture sensor shows the plate is wet and the estimate is at least `min_threshold`. The mode is set by `field_deployed` in `config/config.yaml`:
+* `true`: field deployed. The device runs inference and reports results.
+* `false`: training mode. The device also saves every 10 s clip to `data/`, logs Davis rain gauge labels to `logs/<session>/davis_label.csv` and estimates to `logs/estimated_rainfall.csv`, and stops after `record_hours`.
 
-```bash
-nano ~/.bashrc
+### Project layout
+| Path | Purpose |
+|------|---------|
+| `main.py` | Main loop: recording, inference, reporting |
+| `core/audio_rec.py` | Continuous `arecord` stream, clip saving, inference windows |
+| `core/model.py` | CNN + LSTM STFT model (`RainfallEstimator`) |
+| `core/mech_raingauge.py` | Davis tipping-bucket gauge on GPIO 13 (training labels) |
+| `plugins/` | Battery monitor (UART), moisture sensor (ADS1115), rain sensor |
+| `utils/connectivity.py` | InfluxDB / LoRaWAN (`lmic_rpi` `ttn-abp-send`) uplink |
+| `config/config.yaml` | General settings |
+| `config/cfg.json` | Per-device name, location and credentials. Put real keys in an untracked `config/cfg.local.json` |
+| `notebooks/` | Dataset creation and model training (Kaggle) |
+| `test/` | `pytest` runs unit and integration tests; `pytest -m hardware` runs tests on the Pi |
 
-# Appened the following line to the end of .bashrc file
-python3 /home/pi/raingauge/src/daq_pi.py & python3 /home/pi/raingauge/src/davis_logger.py
+### Model training
+1. `notebooks/data_preprocessing.py` pairs the recorded wav files with the Davis labels and balances the zero-rain samples.
+2. `notebooks/data_postprocessing.ipynb` stitches the clips into 171 s sequences for each 3 minute label.
+3. `notebooks/model_training_&_validation .ipynb` trains the STFT CNN + LSTM model. Copy the resulting `.hdf5` file to `model/` and set `infer_model_name`.
 
-# Reboot the device
-sudo reboot
-```
-
-2. `mech_vs_non_mech_dataset_creation.ipynb` contains the Kaggle script to combine wave files recorded along with mechanical rain gauge data to create training data for deep learning modeling.
-
-3. `seq_mech_vs_non_mech.ipynb` contains the LSTM modeling code which uses acoustic and mechanical data for rainfall estimation
-
+`test/other/inferencing.py` runs the model offline on a folder of recorded clips.
 
 ## Results
 
