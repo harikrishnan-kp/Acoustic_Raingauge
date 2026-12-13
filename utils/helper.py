@@ -1,42 +1,84 @@
+import json
+import logging
+from datetime import datetime
+from os import path, remove
+from typing import Optional
+
 import yaml
-from os import path,makedirs,remove
+
 from .dir import get_config_dir
 
+logger = logging.getLogger(__name__)
 
-def load_config(config_name: str) -> dict:
+DEVICE_CONFIG_NAME = "cfg.json"
+# Untracked copy of cfg.json holding real credentials (git-ignored).
+LOCAL_DEVICE_CONFIG_NAME = "cfg.local.json"
+
+
+def load_config(config_name: str = "config.yaml") -> dict:
     """
-    A function to load and return config file in YAML format.
+    Load and return a YAML config file from the config directory.
     """
     with open(path.join(get_config_dir(), config_name)) as file:
-        config = yaml.safe_load(file)
-    return config
+        return yaml.safe_load(file)
 
-def time_stamp_fnamer(tstamp) -> str:
-    """
-    A function to generate filenames from timestamps
-    """
-    cdate, ctime = str(tstamp).split(" ")
-    current_date = "_".join(cdate.split("-"))
-    chour, cmin, csec = ctime.split(":")
-    csec, cmilli = csec.split(".")
-    current_time = "_".join([chour, cmin, csec, cmilli])
-    current_date_time_name = "_".join([current_date, current_time])
-    return current_date_time_name
 
-def delete_files(file_paths):
+def load_device_config() -> dict:
     """
-    Function to delete wav files after inference
+    Load per-device settings (name, location, InfluxDB / LoRaWAN credentials).
+
+    ``config/cfg.local.json`` is used when present so real credentials never
+    have to be written into the tracked ``config/cfg.json`` template.
+    """
+    config_dir = get_config_dir()
+    local_path = config_dir / LOCAL_DEVICE_CONFIG_NAME
+    cfg_path = local_path if local_path.exists() else config_dir / DEVICE_CONFIG_NAME
+    with open(cfg_path) as file:
+        return json.load(file)
+
+
+def time_stamp_fnamer(tstamp: datetime) -> str:
+    """
+    Generate a file name from a timestamp: ``yyyy_mm_dd_hh_mm_ss_microsec``.
+    """
+    return tstamp.strftime("%Y_%m_%d_%H_%M_%S_%f")
+
+
+def gate_rainfall(
+    rain_mm: float,
+    moisture: Optional[float],
+    min_threshold: float,
+    moisture_threshold: float,
+) -> float:
+    """
+    Suppress false positives from the acoustic model.
+
+    Rain is reported only when the accumulated estimate reaches
+    ``min_threshold`` and the moisture sensor reading is below
+    ``moisture_threshold`` (wet). When the moisture sensor is unavailable
+    (``None``) only the rain threshold is applied.
+    """
+    if rain_mm < min_threshold:
+        return 0.0
+    if moisture is not None and moisture >= moisture_threshold:
+        return 0.0
+    return float(rain_mm)
+
+
+def delete_files(file_paths) -> None:
+    """
+    Delete the given files, logging (not raising) on failure.
     """
     for file_path in file_paths:
         try:
             if path.exists(file_path):
                 remove(file_path)
-                print(f"Deleted: {file_path}")
+                logger.debug("Deleted: %s", file_path)
             else:
-                print(f"File does not exist: {file_path}")
-        except Exception as e:
-            print(f"Error deleting {file_path}: {e}")
+                logger.warning("File does not exist: %s", file_path)
+        except OSError as exc:
+            logger.error("Error deleting %s: %s", file_path, exc)
 
 
-# loading config files
+# loading general config
 config = load_config("config.yaml")
