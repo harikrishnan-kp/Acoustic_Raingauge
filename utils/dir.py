@@ -17,15 +17,6 @@ def get_model_dir() -> Path:
     return _ensure_dir("model")
 
 
-def get_logs_dir() -> Path:
-    return _ensure_dir("logs")
-
-
-def get_data_dir() -> Path:
-    """Folder where recorded wav clips are stored in training mode."""
-    return _ensure_dir("data")
-
-
 def get_config_dir() -> Path:
     return _ensure_dir("config")
 
