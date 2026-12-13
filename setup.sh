@@ -54,7 +54,6 @@ print_centered_message() {
 
 auto_login(){
     # enabling auto login service 
-    sudo chmod 777 /etc/systemd/logind.conf
     echo "#  This file is part of systemd.
     #
     #  systemd is free software; you can redistribute it and/or modify it under the
@@ -98,25 +97,30 @@ auto_login(){
     #RuntimeDirectoryInodesMax=400k
     #RemoveIPC=yes
     #InhibitorsMax=8192
-    #SessionsMax=8192" > /etc/systemd/logind.conf
+    #SessionsMax=8192" | sudo tee /etc/systemd/logind.conf > /dev/null
 
-    sudo mkdir /etc/systemd/system/getty@tty1.service.d/
-    sudo chmod 777 /etc/systemd/system/getty@tty1.service.d/
+    sudo mkdir -p /etc/systemd/system/getty@tty1.service.d/
     echo "[Service]
-    ExecStart=
-    ExecStart=-/sbin/agetty --noissue --autologin $USER %I \$TERM
-    Type=idle" > /etc/systemd/system/getty@tty1.service.d/override.conf
+ExecStart=
+ExecStart=-/sbin/agetty --noissue --autologin $USER %I \$TERM
+Type=idle" | sudo tee /etc/systemd/system/getty@tty1.service.d/override.conf > /dev/null
     print_centered_message "AUTO LOGIN SETUP COMPLETED"
     progress_bar 20
 }
 
 # setting up folder structure
 create_environment() { 
-    mv rainfall_monitor raingauge
-    mkdir raingauge/model raingauge/data raingauge/logs
-    # rm -r raingauge/docs raingauge/hardware raingauge/README.md raingauge/LICENSE 
-    wget --no-check-certificate 'https://docs.google.com/uc?export=download&id=15rnz_j0QYxJM-4zMHGyLYQMw8a8ndjzs' -O raingauge/model/seq_stft.hdf5
-    # wget --no-check-certificate 'https://drive.google.com/file/d/1-P7dm65AwHHd9gw4DtFe9Bf5Z1nIH1dE/view?usp=drive_link' -O raingauge/model/seq_stft_enc2.hdf5
+    # the code and raingauge.service expect the repo at ~/raingauge
+    if [[ "$REPO_DIR" != "$INSTALL_DIR" ]]; then
+        mv "$REPO_DIR" "$INSTALL_DIR"
+    fi
+    mkdir -p "$INSTALL_DIR/model" "$INSTALL_DIR/data" "$INSTALL_DIR/logs"
+    wget --no-check-certificate 'https://docs.google.com/uc?export=download&id=15rnz_j0QYxJM-4zMHGyLYQMw8a8ndjzs' -O "$INSTALL_DIR/model/seq_stft.hdf5"
+    # wget --no-check-certificate 'https://drive.google.com/file/d/1-P7dm65AwHHd9gw4DtFe9Bf5Z1nIH1dE/view?usp=drive_link' -O "$INSTALL_DIR/model/seq_stft_enc2.hdf5"
+    MODEL_NAME=$(sed -n 's/^infer_model_name: *\([^ #]*\).*/\1/p' "$INSTALL_DIR/config/config.yaml")
+    if [[ ! -f "$INSTALL_DIR/model/$MODEL_NAME" ]]; then
+        echo "WARNING: config.yaml expects model/$MODEL_NAME - copy those weights there or change infer_model_name"
+    fi
     print_centered_message "ENVIRONMENT CREATED"
     progress_bar 20
 }
@@ -136,17 +140,9 @@ install_dependencies() {
     sudo apt install -y alsa-utils
     sudo apt install -y pulseaudio
     sudo apt-get install -y usbutils
-    pip install influxdb-client
-    pip install pandas # numpy will automatically install with pandas
-    pip install librosa
-    pip install keras
-    pip install tensorflow
-    pip install PyYAML
-    pip install pyserial
-    pip install Adafruit-ADS1x15
     sudo apt install -y i2c-tools
     sudo apt install -y raspi-config
-    pip install RPi.GPIO
+    pip install -r "$INSTALL_DIR/requirements.txt"
     print_centered_message "INSTALLED DEPENDENCIES"
     progress_bar 20  
 }
@@ -192,22 +188,36 @@ install_zerotier(){
 setup_lora()
 {
 # wiringpi library provides GPIO interface for raspberry pi- RFM95 communication
-git clone https://github.com/WiringPi/WiringPi.git
-cd WiringPi
-./build 
-# compiling lora code
-cd ~/raingauge/src/lmic_rpi/examples/ttn-abp-send 
-make
-# ading path to system variables
-sed -i '$a export PATH="$PATH:/home/pi/raingauge/lmic_rpi/examples/ttn-abp-send"' ~/.bashrc
-source ~/.bashrc
+cd ~
+if [[ ! -d WiringPi ]]; then
+    git clone https://github.com/WiringPi/WiringPi.git
+fi
+(cd WiringPi && ./build)
+# compiling lora code (the python code calls the binary from this folder directly)
+(cd "$INSTALL_DIR/lmic_rpi/examples/ttn-abp-send" && make)
+# add to PATH for manual use from a shell
+LORA_PATH_LINE="export PATH=\"\$PATH:$INSTALL_DIR/lmic_rpi/examples/ttn-abp-send\""
+grep -qxF "$LORA_PATH_LINE" ~/.bashrc || echo "$LORA_PATH_LINE" >> ~/.bashrc
+print_centered_message "LORA SETUP COMPLETED"
 }
+
+install_service()
+{
+sudo cp "$INSTALL_DIR/raingauge.service" /etc/systemd/system/raingauge.service
+sudo systemctl daemon-reload
+sudo systemctl enable raingauge.service
+print_centered_message "RAINGAUGE SERVICE ENABLED"
+}
+
+REPO_DIR=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+INSTALL_DIR="$HOME/raingauge"
 
 auto_login
 create_environment
 install_dependencies
 install_zerotier
 setup_lora
+install_service
 print_centered_message "REBOOTING DEVICE"
 sudo reboot
 
