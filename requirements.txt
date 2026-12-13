@@ -1,7 +1,10 @@
-influxdb-client
-pandas
+numpy
 librosa
 keras
 tensorflow
 PyYAML
+influxdb-client
+pyserial
+Adafruit-ADS1x15
 RPi.GPIO
+pytest
