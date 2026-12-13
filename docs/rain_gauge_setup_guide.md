@@ -4,7 +4,6 @@
 - Use Raspberry Pi 4 as board 
 - Insert SD Card
 - Connect USB Microphone and LAN
-- Connect Davis to GPIO pin number 13 and ground (optional)
 
 ## Software Setup
 ### 1. Install Ubuntu Server 22.04.4 LTS (64-bit) using **Raspberry Pi Imager** Software
@@ -70,31 +69,13 @@ arecord --duration=5 sample.wav
 # Delete the test file
 rm sample.wav
 ```
-### 8. Enable I2C (for moisture sensor),UART (for battery monitoring) communication and Reboot
+### 8. Enable UART (for battery monitoring) and Reboot
 ```bash
 sudo raspi-config
-# interfacing options >> I2C >> yes
 # interfacing options >> serial port >> no >> yes
 sudo reboot
 ```
-### 9. Connect and Setup ADS1115 ADC Module and Grove moisture sensor to Raspberry Pi 4
-
-#### Hardware mapping 
-
-| ADC1115 | Physical Pin                 | Grove Sensor        |
-|---------|------------------------------|---------------------|
-| VDD     | 5V                           | VCC                 |
-| GND     | GND                          | GND                 |
-| SCL     | 5 (SCL.1)                    |                     |    
-| SDA     | 3 (SDA.1)                    |                     |
-| ADDR    | GND                          |                     |    
-| A0      |                              | Grove Sensor output |
-
-####  Check if I2C device is detected
-```bash
-i2cdetect -y 1
-```
-### 10. Connect and setup battery monitoring
+### 9. Connect and setup battery monitoring
 #### Hardware mapping
 
 * optocoupler connection diagram can be seen [here](https://github.com/cksajil/rainfall_monitor/blob/gitlab/docs/images/optocupler%20conectin.png)
@@ -108,7 +89,7 @@ i2cdetect -y 1
 | 39 (GND) via 470ohm R | 3           |                          |
 | 1 (3.3v)              | 4           |                          |
    
-### 11. Connect and Setup RFM95 Module to Raspberry Pi 4
+### 10. Connect and Setup RFM95 Module to Raspberry Pi 4
 #### Hardware mapping 
 
 The complete WiringPi pin mapping can be seen [here](https://raw.githubusercontent.com/cksajil/rainfall_monitor/gitlab/lmic_rpi/raspberry_pi_wiring_gpio_pins.png) 
@@ -126,22 +107,20 @@ The complete WiringPi pin mapping can be seen [here](https://raw.githubuserconte
 | GND          | GND             | 39              |
 | 3.3V         | +3.3V           | 1               |
 
-### 12. Add device details and credentials
-Copy the template and fill in the device name, location, communication (`LORAWAN` or `WIFI`), and the InfluxDB or LoRaWAN keys for both the `acoustic` and `mechanical` devices. The keys are in the `API_Keys` folder in the `SWSICFOSS` Google Drive. `cfg.local.json` is git-ignored, so credentials are never committed.
+### 11. Add device details and credentials
+Copy the template and fill in the device name, location, communication (`LORAWAN` or `WIFI`), and the InfluxDB or LoRaWAN keys for the `acoustic` device. The keys are in the `API_Keys` folder in the `SWSICFOSS` Google Drive. `cfg.local.json` is git-ignored, so credentials are never committed.
 ```bash
 cp /home/pi/raingauge/config/cfg.json /home/pi/raingauge/config/cfg.local.json
 nano /home/pi/raingauge/config/cfg.local.json
 ```
 
-### 13. Edit general settings
+### 12. Edit general settings
 ```bash
 nano /home/pi/raingauge/config/config.yaml
-# field_deployed: false   -> training mode (save audio + Davis labels)
-# field_deployed: true    -> deployed (inference + reporting only)
 # infer_model_name        -> weight file inside /home/pi/raingauge/model/
 ```
 
-### 14. Run the rain gauge as a service
+### 13. Run the rain gauge as a service
 `setup.sh` installs and enables `raingauge.service`, so the gauge starts at boot. See [service_in_linux.md](help/service_in_linux.md) for details.
 ```bash
 sudo systemctl start raingauge.service
@@ -149,7 +128,7 @@ sudo systemctl status raingauge.service
 journalctl -u raingauge.service -f       # live logs
 ```
 
-### 15. Run the tests
+### 14. Run the tests
 ```bash
 cd /home/pi/raingauge
 python3 -m pytest              # unit + integration tests
