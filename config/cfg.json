@@ -4,35 +4,12 @@
         "location": "somewhere on earth",
         "communication": "LORAWAN",
         "measurement": "acoustic raingauge",
-
         "influxdb": {
             "url": "",
             "org": "",
             "bucket": "",
             "token": ""
         },
-
-        "lorawan": {
-            "dev_addr": "",
-            "nwk_skey": "",
-            "app_skey": "",
-            "use_led": 1
-        }
-    },
-
-    "mechanical": {
-        "name": "mech pi test",
-        "location": "somewhere on earth",
-        "communication": "LORAWAN",
-        "measurement": "pi_davis_raingauge",
-
-        "influxdb": {
-            "url": "",
-            "org": "",
-            "bucket": "",
-            "token": ""
-        },
-
         "lorawan": {
             "dev_addr": "",
             "nwk_skey": "",

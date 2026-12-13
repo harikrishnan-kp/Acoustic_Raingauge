@@ -9,15 +9,13 @@ from utils.helper import load_device_config
 
 logger = logging.getLogger(__name__)
 
-# Only one process may drive the RFM95 radio at a time (the acoustic and the
-# mechanical gauge may share a Pi in training mode).
+# Only one uplink may drive the RFM95 radio at a time.
 _RADIO_LOCK = threading.Lock()
 
 _TTN_ABP_SEND_PATH = get_base_dir() / "lmic_rpi" / "examples" / "ttn-abp-send" / "ttn-abp-send"
 
 _DEFAULT_MEASUREMENTS = {
     "acoustic": "acoustic raingauge",
-    "mechanical": "pi_davis_raingauge",
 }
 
 
@@ -34,7 +32,7 @@ class Connectivity:
     (over LoRaWAN, via the ``ttn-abp-send`` binary).
 
     Device settings come from ``config/cfg.json`` (or ``cfg.local.json``)
-    under the ``device_type`` key ("acoustic" or "mechanical").
+    under the ``device_type`` key ("acoustic").
     """
 
     LORA_RETRIES = 3
