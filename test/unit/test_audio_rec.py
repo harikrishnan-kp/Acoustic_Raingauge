@@ -1,10 +1,8 @@
-import wave
-from datetime import datetime
-
 import numpy as np
 import pytest
 
 from core.audio_rec import AudioBuffer, AudioManager, pcm_to_float, sample_dtype
+from utils.helper import config
 
 
 def test_audio_buffer_windows():
@@ -47,43 +45,24 @@ def _clip(manager, value):
     return np.full(n, value, dtype=manager.dtype).tobytes()
 
 
-def test_handle_clip_builds_windows_and_saves_wavs(tmp_path):
-    manager = AudioManager(save_audio=True, data_dir=tmp_path)
+def test_handle_clip_builds_windows():
+    manager = AudioManager()
     clips_per_window = int(round(manager._buffer.window_samples / (manager.clip_sec * manager.sampling_rate)))
 
     assert manager.get_window(timeout=0) is None
     for i in range(clips_per_window):
-        manager.handle_clip(_clip(manager, i), datetime(2024, 1, 1, 0, 0, i))
+        manager.handle_clip(_clip(manager, i))
 
     window = manager.get_window(timeout=0)
     assert window is not None
     assert window.dtype == np.float32
     assert len(window) == manager._buffer.window_samples
 
-    saved = sorted(tmp_path.glob("*.wav"))
-    assert len(saved) == clips_per_window
-    assert saved[0].name == "2024_01_01_00_00_00_000000.wav"
-    with wave.open(str(saved[0])) as wav_file:
-        assert wav_file.getframerate() == manager.sampling_rate
-        assert wav_file.getsampwidth() == manager.dtype.itemsize
-        assert wav_file.getnframes() == int(manager.clip_sec * manager.sampling_rate)
 
-
-def test_handle_clip_does_not_save_when_deployed(tmp_path):
-    manager = AudioManager(save_audio=False, data_dir=tmp_path)
-    manager.handle_clip(_clip(manager, 1), datetime.now())
-    assert list(tmp_path.iterdir()) == []
-
-
-def test_drops_oldest_window_when_inference_lags(tmp_path):
-    manager = AudioManager(save_audio=False, window_sec=manager_clip_sec(), data_dir=tmp_path)
+def test_drops_oldest_window_when_inference_lags():
+    manager = AudioManager(window_sec=float(config["sample_duration_sec"]))
     for value in range(AudioManager.MAX_PENDING_WINDOWS + 1):
-        manager.handle_clip(_clip(manager, value), datetime.now())
+        manager.handle_clip(_clip(manager, value))
     first = manager.get_window(timeout=0)
     # window 0 was dropped, so the oldest remaining window holds value 1
     assert first[0] == pytest.approx(1 / 2 ** 31)
-
-
-def manager_clip_sec():
-    from utils.helper import config
-    return float(config["sample_duration_sec"])

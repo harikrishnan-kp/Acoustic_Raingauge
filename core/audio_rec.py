@@ -2,16 +2,12 @@ import logging
 import queue
 import subprocess
 import threading
-import wave
 from collections import deque
-from datetime import datetime
-from pathlib import Path
 from typing import List, Optional
 
 import numpy as np
 
-from utils.dir import get_data_dir
-from utils.helper import config, time_stamp_fnamer
+from utils.helper import config
 
 logger = logging.getLogger(__name__)
 
@@ -88,10 +84,7 @@ class AudioManager:
     Records audio continuously from the default ALSA device with a single
     ``arecord`` stream (no gaps between clips), splits it into clips of
     ``sample_duration_sec`` and groups those into inference windows of
-    ``infer_interval_sec``.
-
-    In training mode every clip is also saved as a timestamped wav file in
-    ``data/`` so it can be paired with the mechanical rain gauge labels.
+    ``infer_interval_sec``. Audio is kept in memory only.
 
     Usage:
         manager = AudioManager()
@@ -103,15 +96,12 @@ class AudioManager:
     RESTART_DELAY_SEC = 5
     MAX_PENDING_WINDOWS = 2
 
-    def __init__(self, save_audio: Optional[bool] = None, window_sec: Optional[float] = None,
-                 data_dir: Optional[Path] = None):
+    def __init__(self, window_sec: Optional[float] = None):
         self.sampling_rate = int(config["sampling_rate"])
         self.resolution = str(config["resolution"])
         self.channels = int(config.get("channels", 1))
         self.clip_sec = float(config["sample_duration_sec"])
         self.dtype = sample_dtype(self.resolution)
-        self.save_audio = (not config["field_deployed"]) if save_audio is None else save_audio
-        self.data_dir = Path(data_dir) if data_dir else get_data_dir()
 
         self._buffer = AudioBuffer(self.sampling_rate, window_sec or float(config["infer_interval_sec"]))
         self._windows: "queue.Queue[np.ndarray]" = queue.Queue(maxsize=self.MAX_PENDING_WINDOWS)
@@ -173,7 +163,6 @@ class AudioManager:
         threading.Thread(target=self._drain_stderr, args=(self._process,), daemon=True).start()
         try:
             while not self._stop.is_set():
-                clip_start = datetime.now()
                 raw = self._read_exact(self._process.stdout, chunk_bytes)
                 if len(raw) < chunk_bytes:
                     if self._stop.is_set():
@@ -181,7 +170,7 @@ class AudioManager:
                     raise RuntimeError(
                         "arecord stopped unexpectedly: " + " | ".join(self._stderr_tail)
                     )
-                self.handle_clip(raw, clip_start)
+                self.handle_clip(raw)
         finally:
             self._terminate()
 
@@ -199,11 +188,8 @@ class AudioManager:
             data.extend(chunk)
         return bytes(data)
 
-    def handle_clip(self, raw: bytes, clip_start: datetime) -> None:
-        """Save (training mode) and buffer one recorded clip."""
-        if self.save_audio:
-            self._save_wav(raw, self.data_dir / (time_stamp_fnamer(clip_start) + ".wav"))
-
+    def handle_clip(self, raw: bytes) -> None:
+        """Buffer one recorded clip and queue any completed windows."""
         self._buffer.add(pcm_to_float(raw, self.dtype, self.channels))
         for window in self._buffer.get_windows():
             if self._windows.full():
@@ -213,16 +199,6 @@ class AudioManager:
                 except queue.Empty:
                     pass
             self._windows.put(window)
-
-    def _save_wav(self, raw: bytes, file_path: Path) -> None:
-        try:
-            with wave.open(str(file_path), "wb") as wav_file:
-                wav_file.setnchannels(self.channels)
-                wav_file.setsampwidth(self.dtype.itemsize)
-                wav_file.setframerate(self.sampling_rate)
-                wav_file.writeframes(raw)
-        except OSError as exc:
-            logger.error("Could not save %s: %s", file_path, exc)
 
     def _terminate(self) -> None:
         process, self._process = self._process, None
