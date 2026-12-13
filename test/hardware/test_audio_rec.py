@@ -63,7 +63,7 @@ def test_audio_recording_end_to_end(tmp_path):
         [
             "arecord",
             "--duration=5",
-            "--format=wav",
+            "--file-type=wav",
             str(output_file),
         ],
         capture_output=True,
@@ -99,7 +99,7 @@ def test_recorded_audio_is_valid_wav(tmp_path):
         [
             "arecord",
             "--duration=5",
-            "--format=wav",
+            "--file-type=wav",
             str(output_file),
         ],
         capture_output=True,
@@ -136,7 +136,7 @@ def test_recording_has_expected_duration(tmp_path):
         [
             "arecord",
             "--duration=5",
-            "--format=wav",
+            "--file-type=wav",
             str(output_file),
         ],
         capture_output=True,

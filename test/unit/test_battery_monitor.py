@@ -7,7 +7,7 @@ import serial
 from plugins.battery_monitor import BatteryMonitor
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_setup_serial_connection(mock_serial):
     monitor = BatteryMonitor(
         port="/dev/ttyUSB0",
@@ -23,17 +23,17 @@ def test_setup_serial_connection(mock_serial):
     assert monitor.ser == mock_serial.return_value
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_setup_serial_connection_failure(mock_serial):
     mock_serial.side_effect = serial.SerialException(
         "Connection failed"
     )
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(serial.SerialException):
         BatteryMonitor(port="/dev/ttyUSB0")
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_read_uint8(mock_serial):
     mock_ser = MagicMock()
     mock_ser.read.return_value = struct.pack("B", 42)
@@ -47,7 +47,7 @@ def test_read_uint8(mock_serial):
     mock_ser.read.assert_called_once_with(1)
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_read_uint8_returns_none_when_no_data(mock_serial):
     mock_ser = MagicMock()
     mock_ser.read.return_value = b""
@@ -60,7 +60,7 @@ def test_read_uint8_returns_none_when_no_data(mock_serial):
     assert result is None
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_read_uint8_handles_exception(mock_serial):
     mock_ser = MagicMock()
     mock_ser.read.side_effect = Exception("Read error")
@@ -73,7 +73,7 @@ def test_read_uint8_handles_exception(mock_serial):
     assert result is None
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_process_data(mock_serial):
     monitor = BatteryMonitor()
 
@@ -89,7 +89,7 @@ def test_process_data(mock_serial):
     )
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_process_data_with_zero_values(mock_serial):
     monitor = BatteryMonitor()
 
@@ -108,7 +108,7 @@ def test_process_data_with_zero_values(mock_serial):
         [100, 120, 10, 5, 20],
     ],
 )
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_process_data_with_invalid_length(mock_serial, values):
     monitor = BatteryMonitor()
 

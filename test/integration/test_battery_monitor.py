@@ -5,7 +5,7 @@ from unittest.mock import MagicMock, patch
 from plugins.battery_monitor import BatteryMonitor
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_get_dataframe(mock_serial):
     mock_ser = MagicMock()
     mock_serial.return_value = mock_ser
@@ -31,7 +31,7 @@ def test_get_dataframe(mock_serial):
     )
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_get_dataframe_ignores_data_before_start_marker(mock_serial):
     mock_ser = MagicMock()
     mock_serial.return_value = mock_ser
@@ -60,7 +60,7 @@ def test_get_dataframe_ignores_data_before_start_marker(mock_serial):
     )
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_get_dataframe_reads_four_values(mock_serial):
     mock_ser = MagicMock()
     mock_serial.return_value = mock_ser
@@ -88,7 +88,7 @@ def test_get_dataframe_reads_four_values(mock_serial):
     assert mock_ser.read.call_count == 6
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_get_dataframe_passes_values_to_process_data(mock_serial):
     mock_ser = MagicMock()
     mock_serial.return_value = mock_ser
@@ -124,7 +124,7 @@ def test_get_dataframe_passes_values_to_process_data(mock_serial):
     )
 
 
-@patch("battery_monitor.serial.Serial")
+@patch("plugins.battery_monitor.serial.Serial")
 def test_get_dataframe_with_missing_value(mock_serial):
     mock_ser = MagicMock()
     mock_serial.return_value = mock_ser
@@ -148,3 +148,15 @@ def test_get_dataframe_with_missing_value(mock_serial):
         None,
         None,
     )
+
+@patch("plugins.battery_monitor.serial.Serial")
+def test_get_dataframe_gives_up_without_start_marker(mock_serial):
+    """A silent controller must not block the caller forever."""
+    mock_ser = MagicMock()
+    mock_serial.return_value = mock_ser
+    mock_ser.read.return_value = b""
+
+    monitor = BatteryMonitor()
+
+    assert monitor.get_dataframe() == (None, None, None, None)
+    assert mock_ser.read.call_count == BatteryMonitor.MAX_SEARCH_BYTES
