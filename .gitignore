@@ -27,3 +27,10 @@ config/lorawan_keys.yaml
 
 # IDE specific
 .vscode/
+# Device credentials (copy cfg.json to cfg.local.json and fill in)
+config/cfg.local.json
+
+# Runtime folders created on the device
+data/
+logs/
+model/

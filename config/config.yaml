@@ -1,24 +1,28 @@
-# directories and logs
+# General settings. Device name, location and InfluxDB / LoRaWAN credentials
+# live in cfg.json (put real credentials in an untracked cfg.local.json).
+
+# logs (written to logs/ in training mode)
 audio_log_filename: audio_recording_log.txt
 rain_log_filename: estimated_rainfall.csv
-infer_model_dir: /home/pi/raingauge/model/
+
 # audio recording
-record_hours: 168
-sample_duration_sec: 10
-file_format: "wav"
-resolution: "S32"
-sampling_rate: "8000"
-# model
-stft_shape: [None, 1, 1025, 2672]
-infer_inetrval_sec: 180
+record_hours: 168          # training mode only: how long to collect data
+sample_duration_sec: 10    # length of each saved wav clip
+resolution: "S32"          # arecord sample format: S16, S16_LE, S32 or S32_LE
+sampling_rate: 8000
+channels: 1
+
+# model (weights are loaded from model/<infer_model_name>)
+infer_interval_sec: 180    # audio window per estimate; matches the Davis logging interval
 infer_model_name: seq_stft_enc3.hdf5
-seq_len: 1368000
+seq_len: 1368000           # samples fed to the model (171 s @ 8 kHz)
+
 # general
-device_name: rainpi_test
-device_location: greenfield tvm
-field_deployed: false
-communication: LORAWAN # LORAWAN or WIFI
-DB_writing_interval_min: 1 # use multiples of 3 only
-lora_led_pin: 25
-min_threshold: 0.6
-moisture_threshold: 16000
+field_deployed: false      # false = training mode: save wavs + log Davis gauge labels
+db_write_interval_min: 3   # how often to send data; a multiple of infer_interval_sec / 60
+min_threshold: 0.6         # mm accumulated before rain is reported
+moisture_threshold: 16000  # rain is reported only when moisture reading is below this
+
+# optional rain sensor plugin (BCM pin numbers)
+# rain_sensor_power_pin: 23
+# rain_sensor_input_pin: 24
