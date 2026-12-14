@@ -7,12 +7,12 @@
 
 ## Software Setup
 ### 1. Install Ubuntu Server 22.04.4 LTS (64-bit) using **Raspberry Pi Imager** Software
-![screenshot_1](images/screenshot_1.png)
+![screenshot_1](../assets/images/screenshot_1.png)
 
 ### 2. Enable SSH Settings, give user credentials and WiFi credentials
-![screenshot_2](images/screenshot_2.png)
-![screenshot_3](images/screenshot_3.png)
-![screenshot_4](images/screenshotshot_4_n.png)
+![screenshot_2](../assets/images/screenshot_2.png)
+![screenshot_3](../assets/images/screenshot_3.png)
+![screenshot_4](../assets/images/screenshotshot_4_n.png)
 
 ### 3. Flash the operating system and boot the Raspberry Pi
 
@@ -121,7 +121,7 @@ nano /home/pi/raingauge/config/config.yaml
 ```
 
 ### 13. Run the rain gauge as a service
-`setup.sh` installs and enables `raingauge.service`, so the gauge starts at boot. See [service_in_linux.md](help/service_in_linux.md) for details.
+`setup.sh` installs and enables `raingauge.service`, so the gauge starts at boot. See [service_in_linux.md](service_in_linux.md) for details.
 ```bash
 sudo systemctl start raingauge.service
 sudo systemctl status raingauge.service
