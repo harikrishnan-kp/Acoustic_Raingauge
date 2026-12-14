@@ -31,6 +31,7 @@ def cfg(tmp_path):
         f"audio.sampling_rate={SR}", "audio.resolution=S16", f"audio.clip_sec={CLIP_SEC}",
         f"window_sec={WINDOW_SEC}", f"dataset.seq_len={SEQ_LEN}",
         "train.epochs=1", "train.batch_size=4", "train.model=lstm", "train.zero_ratio=null",
+        "features.logmel={n_mels: 16, hop_length: 256}",
     ])
     for key in ("data_dir", "datasets_dir", "runs_dir", "logs_dir"):
         c["paths"][key] = str(tmp_path / key)

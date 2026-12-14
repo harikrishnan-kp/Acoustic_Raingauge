@@ -6,7 +6,8 @@
     python -m raingauge infer     --audio-dir DIR | --live   [--run RUN | --weights FILE]
     python -m raingauge evaluate  --run RUN [--dataset datasets/OTHER]
     python -m raingauge evaluate  --estimates estimates.csv --labels davis_label.csv
-    python -m raingauge benchmark --dataset datasets/NAME [--only stft_lstm,mfcc_lstm --epochs 10]
+    python -m raingauge benchmark --dataset datasets/NAME [--only logmel_ds_cnn,logmel_tcn --epochs 10]
+    python -m raingauge profile   --run RUN      (export model.tflite, size and latency)
 
 Global options go before the command: --config FILE, --set section.key=value, --log-level.
 """
@@ -66,12 +67,14 @@ def build_parser() -> argparse.ArgumentParser:
 
     t = sub.add_parser("train", help="train a model on a prepared dataset")
     t.add_argument("--dataset", required=True, type=Path)
-    t.add_argument("--feature", help="stft | mfcc | chroma (default train.feature)")
-    t.add_argument("--model", help="cnn_lstm | lstm (default train.model)")
+    t.add_argument("--feature", help="stft | mfcc | chroma | logmel (default train.feature)")
+    t.add_argument("--model", help="cnn_lstm | lstm | ds_cnn | ds_cnn_attn | tcn | crnn_small | "
+                                   "segment_cnn (default train.model)")
     t.add_argument("--epochs", type=int)
     t.add_argument("--batch-size", type=int)
     t.add_argument("--run-dir", type=Path, help="output folder (default runs/<timestamp>_<feature>_<model>)")
     t.add_argument("--no-eval", action="store_true", help="skip test-set evaluation after training")
+    t.add_argument("--no-profile", action="store_true", help="skip TFLite export and latency measurement")
 
     i = sub.add_parser("infer", help="test inference on recorded clips or live audio")
     src = i.add_mutually_exclusive_group(required=True)
@@ -94,6 +97,8 @@ def build_parser() -> argparse.ArgumentParser:
     b.add_argument("--only", help="comma-separated experiment names")
     b.add_argument("--epochs", type=int, help="override epochs for every experiment")
     b.add_argument("--out", type=Path, help="output folder (default runs/benchmark_<timestamp>)")
+    pf = sub.add_parser("profile", help="export a run to TFLite and measure size / latency")
+    pf.add_argument("--run", required=True, help="trained run folder (runs/...)")
     return p
 
 
@@ -167,7 +172,7 @@ def cmd_train(cfg, args, stop):
 
     cfg = merged(cfg, "train", feature=args.feature, model=args.model, epochs=args.epochs,
                  batch_size=args.batch_size)
-    train(cfg, args.dataset, args.run_dir, evaluate=not args.no_eval)
+    train(cfg, args.dataset, args.run_dir, evaluate=not args.no_eval, profile=not args.no_profile)
 
 
 def cmd_infer(cfg, args, stop):
@@ -226,8 +231,22 @@ def cmd_benchmark(cfg, args, stop):
     benchmark(cfg, args.dataset, only, args.out)
 
 
+def cmd_profile(cfg, args, stop):
+    """Runs ``profile``: exports ``model.tflite`` and writes ``efficiency.json``.
+
+    Args:
+        cfg: Loaded config, with ``--set`` overrides applied.
+        args: Parsed command-line arguments.
+        stop: Event that ends long-running loops when set.
+    """
+    from .edge import profile_run
+
+    profile_run(args.run)
+
+
 COMMANDS = {"collect": cmd_collect, "prepare": cmd_prepare, "train": cmd_train,
-            "infer": cmd_infer, "evaluate": cmd_evaluate, "benchmark": cmd_benchmark}
+            "infer": cmd_infer, "evaluate": cmd_evaluate, "benchmark": cmd_benchmark,
+            "profile": cmd_profile}
 
 
 def _raise_interrupt(signum, frame):

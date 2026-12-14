@@ -25,8 +25,10 @@ raingauge/             python package, run with `python -m raingauge <command>`
   davis.py             Davis tipping-bucket gauge (GPIO) -> label CSV
   collect.py           data collection session on the Pi
   dataset.py           pair clips with labels, cut windows, balance, split
-  features.py          stft / mfcc / chroma
-  models.py            cnn_lstm (original seq_stft model) / lstm
+  features.py          stft / mfcc / chroma / logmel
+  models.py            baselines (cnn_lstm, lstm) + edge models (ds_cnn, ds_cnn_attn, tcn,
+                       crnn_small, segment_cnn)
+  edge.py              TFLite export, model size and latency
   estimator.py         load a model, estimate rainfall from audio
   train.py, evaluate.py, infer.py, benchmark.py
 scripts/setup_pi.sh    install recording dependencies on the Raspberry Pi
@@ -109,11 +111,20 @@ error, and writes `predictions.csv`, `metrics.json` and `scatter.png`.
 ### 6. Benchmark features and models
 ```bash
 python -m raingauge benchmark --dataset datasets/enc3
-python -m raingauge benchmark --dataset datasets/enc3 --only stft_lstm,mfcc_lstm --epochs 10
+python -m raingauge benchmark --dataset datasets/enc3 --only logmel_ds_cnn,logmel_tcn --epochs 10
 ```
-Trains and evaluates every entry of `benchmark.experiments` (any `train.*` key can be set per
-experiment) on the same split and writes `runs/benchmark_<time>/summary.csv` / `summary.md`,
-sorted by MAE. A failing experiment is recorded in the `error` column and the others continue.
+Trains, evaluates and profiles every entry of `benchmark.experiments` (any `train.*` key can be
+set per experiment) on the same split. Writes `runs/benchmark_<time>/summary.csv` / `summary.md`,
+sorted by MAE, with accuracy next to parameters, TFLite size and latency. A failing experiment is
+recorded in the `error` column and the others continue. See
+[docs/system.md](docs/system.md#7-models-modelspy) for the edge model designs.
+
+### 7. Profile for the edge device
+```bash
+python -m raingauge profile --run runs/<run>    # on the PC, or on the Pi for real latencies
+```
+Exports `model.tflite` (dynamic-range int8) and writes `efficiency.json`: parameters, file size,
+model latency and feature-extraction latency (one thread). `train` does this automatically.
 
 ## Tests
 ```bash

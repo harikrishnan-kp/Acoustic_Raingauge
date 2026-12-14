@@ -97,13 +97,15 @@ def _fit(audio: np.ndarray, seq_len: int) -> np.ndarray:
     return np.pad(audio, (seq_len - len(audio), 0))
 
 
-def train(cfg: dict, dataset_dir, run_dir: Optional[Path] = None, evaluate: bool = True) -> Path:
+def train(cfg: dict, dataset_dir, run_dir: Optional[Path] = None, evaluate: bool = True,
+          profile: bool = True) -> Path:
     """Trains a model and saves everything needed to reuse it.
 
     Balances and splits the dataset, trains with the test split as validation
     data and keeps the weights with the lowest validation loss. Writes
     ``run.json``, ``model.weights.h5``, ``history.csv``, ``loss.png``,
-    ``train.csv`` and ``test.csv`` to the run folder.
+    ``train.csv`` and ``test.csv`` to the run folder, then optionally the
+    evaluation and the TFLite export with efficiency figures.
 
     Args:
         cfg: Loaded config; uses the ``train`` and ``features`` sections.
@@ -111,6 +113,8 @@ def train(cfg: dict, dataset_dir, run_dir: Optional[Path] = None, evaluate: bool
         run_dir: Output folder. Defaults to
             ``runs/<time>_<feature>_<model>``.
         evaluate: Evaluate the best weights on the test split afterwards.
+        profile: Export ``model.tflite`` and measure size and latency
+            afterwards (see :func:`raingauge.edge.profile_run`).
 
     Returns:
         The absolute run folder.
@@ -176,6 +180,9 @@ def train(cfg: dict, dataset_dir, run_dir: Optional[Path] = None, evaluate: bool
     if evaluate:
         from .evaluate import evaluate_run
         evaluate_run(run_dir)
+    if profile:
+        from .edge import profile_run
+        profile_run(run_dir)
     return run_dir
 
 

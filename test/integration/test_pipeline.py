@@ -35,7 +35,7 @@ def test_full_pipeline(run_cli, session, tmp_path):
     run_dir = tmp_path / "run"
     run_cli("train", "--dataset", ds, "--feature", "mfcc", "--epochs", 2, "--run-dir", run_dir)
     for f in ("run.json", "model.weights.h5", "history.csv", "loss.png", "train.csv", "test.csv",
-              "predictions.csv", "metrics.json", "scatter.png"):
+              "predictions.csv", "metrics.json", "scatter.png", "model.tflite", "efficiency.json"):
         assert (run_dir / f).exists(), f
     meta = json.loads((run_dir / "run.json").read_text())
     assert meta["feature"] == "mfcc" and meta["model"] == "lstm" and meta["best_epoch"] in (1, 2)
@@ -65,7 +65,7 @@ def test_benchmark_records_failures(run_cli, cfg, session, tmp_path):
     out = tmp_path / "bench"
     # cnn_lstm cannot take this tiny STFT -> recorded as an error, others still run
     run_cli("--set", "benchmark.experiments=[{name: a, feature: stft, model: lstm},"
-            "{name: b, feature: chroma, model: lstm}, {name: c, feature: stft, model: cnn_lstm}]",
+            "{name: b, feature: logmel, model: ds_cnn}, {name: c, feature: stft, model: cnn_lstm}]",
             "benchmark", "--dataset", ds, "--epochs", 1, "--out", out)
     summary = pd.read_csv(out / "summary.csv")
     assert set(summary["name"]) == {"a", "b", "c"} and summary["name"].iloc[-1] == "c"  # failures last
@@ -73,3 +73,5 @@ def test_benchmark_records_failures(run_cli, cfg, session, tmp_path):
     assert "cnn_lstm needs inputs" in failed["error"]
     assert summary.set_index("name").loc[["a", "b"], "mae"].notna().all()
     assert (out / "summary.md").exists() and (out / "a" / "metrics.json").exists()
+    ok = summary.set_index("name").loc[["a", "b"]]
+    assert (ok["params"] > 0).all() and (ok["tflite_kb"] > 0).all() and (ok["tflite_ms"] > 0).all()

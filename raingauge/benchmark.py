@@ -10,11 +10,13 @@ from typing import List, Optional
 import pandas as pd
 
 from .config import ensure_dir, merged, resolve, timestamp_name
+from .edge import EFFICIENCY_FILE
 
 logger = logging.getLogger(__name__)
 
 COLUMNS = ["name", "feature", "model", "mae", "rmse", "r2", "pearson", "spearman",
-           "mape_rain_pct", "total_error_pct", "n", "best_epoch", "run_dir", "error"]
+           "mape_rain_pct", "total_error_pct", "params", "tflite_kb", "tflite_ms", "feature_ms",
+           "n", "best_epoch", "run_dir", "error"]
 
 
 def benchmark(cfg: dict, dataset_dir, only: Optional[List[str]] = None,
@@ -24,7 +26,8 @@ def benchmark(cfg: dict, dataset_dir, only: Optional[List[str]] = None,
     Each experiment is a dict with a ``name`` plus ``train.*`` overrides.
     All experiments share the seed, so they use the same split. A failing
     experiment is recorded in the ``error`` column and the rest continue.
-    The summary is rewritten after every experiment.
+    The summary, including model size and latency from
+    :func:`raingauge.edge.profile_run`, is rewritten after every experiment.
 
     Args:
         cfg: Loaded config.
@@ -61,6 +64,10 @@ def benchmark(cfg: dict, dataset_dir, only: Optional[List[str]] = None,
             row.update(json.loads((run_dir / "metrics.json").read_text()))
             row["best_epoch"] = json.loads((run_dir / "run.json").read_text()).get("best_epoch")
             row["run_dir"] = str(run_dir)
+            eff = json.loads((run_dir / EFFICIENCY_FILE).read_text())
+            row.update({k: eff[k] for k in ("params", "tflite_kb", "tflite_ms", "feature_ms")})
+            if eff.get("error"):
+                row["error"] = f"tflite export: {eff['error']}"
         except Exception as exc:  # keep going with the other experiments
             logger.exception("%s failed", name)
             row["error"] = f"{type(exc).__name__}: {exc}"
@@ -99,12 +106,15 @@ def _markdown(df: pd.DataFrame) -> str:
         A Markdown table; floats are shown with 3 decimals, NaN as empty.
     """
     cols = ["name", "feature", "model", "mae", "rmse", "r2", "pearson", "spearman",
-            "mape_rain_pct", "total_error_pct", "error"]
+            "mape_rain_pct", "total_error_pct", "params", "tflite_kb", "tflite_ms", "feature_ms",
+            "error"]
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]
     for _, r in df.iterrows():
         cells = []
         for c in cols:
             v = r[c]
+            if c == "params" and not pd.isna(v):
+                v = int(v)
             cells.append("" if pd.isna(v) else f"{v:.3f}" if isinstance(v, float) else str(v))
         lines.append("| " + " | ".join(cells) + " |")
     return "\n".join(lines)

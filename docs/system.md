@@ -26,6 +26,7 @@ flowchart LR
         PREP --> DS[(datasets/NAME)]
         DS --> TRAIN[train] --> RUN[(runs/RUN)]
         DS --> BENCH[benchmark] --> SUM[(summary.csv/md)]
+        RUN --> PROF[profile] --> TFL[(model.tflite)]
         RUN --> EVAL[evaluate]
         RUN --> INFER[infer]
     end
@@ -41,6 +42,7 @@ flowchart LR
 | Infer | Workstation or Pi | `infer.py`, `estimator.py` | `estimates.csv` |
 | Evaluate | Workstation | `evaluate.py` | `metrics.json`, `predictions.csv`, plots |
 | Benchmark | Workstation | `benchmark.py` | `runs/benchmark_<time>/` |
+| Profile | Workstation or Pi | `edge.py` | `model.tflite`, `efficiency.json` |
 
 `cli.py` is the single entry point for every stage (`python -m raingauge <command>`), and
 `config/config.yaml` holds all the settings.
@@ -149,6 +151,12 @@ librosa.
 | `stft` | `abs(librosa.stft(y))` (n_fft 2048, hop 512) | 1025 × 2672 |
 | `mfcc` | `librosa.feature.mfcc(y, sr, n_mfcc=13)` | 13 × 2672 |
 | `chroma` | `librosa.feature.chroma_stft(y, sr)` | 12 × 2672 |
+| `logmel` | `power_to_db(melspectrogram(y, sr, n_mels=64, hop_length=1024), ref=1.0)` | 64 × 1336 |
+
+`logmel` is the feature intended for the edge models. Its dB values are absolute, not relative to
+the loudest frame, so overall loudness, which tracks rain intensity, is kept. The edge models
+start with a BatchNormalization layer that learns the input scaling. The hop of 1024 halves the
+number of frames, and with it most of the model compute.
 
 The input shape of a model is derived from the feature by running it once on silence
 (`feature_shape`), so changing `seq_len`, the sampling rate or feature parameters changes the model
@@ -159,8 +167,25 @@ To add a feature, write a function `f(audio, sr, **params) -> 2-D array`, regist
 
 ## 7. Models (`models.py`)
 
-Both models are regressors trained with MSE loss and the Adam optimizer
-(`train.learning_rate`).
+All models are regressors with one output (mm per window), trained with MSE loss and the Adam
+optimizer (`train.learning_rate`). The two original models are kept as baselines. The goal of this
+research is a **small model for a battery-powered IoT device**, and the other five models are
+candidates for that.
+
+| Model | Feature | Params | int8 TFLite | Model time* | Notes |
+|---|---|---|---|---|---|
+| `cnn_lstm` | stft | 810 k | 808 KB | 437 ms | Original model; needs ≈ 0.7 GB of activations per sample |
+| `lstm` | mfcc | 22 k | 37 KB | 3 ms | Recurrent over 2672 steps |
+| `ds_cnn` | logmel | 22 k | 36 KB | 2 ms | Conv only; int8 / TFLite Micro friendly |
+| `ds_cnn_attn` | logmel | 22 k | 37 KB | 3 ms | `ds_cnn` with attention pooling over time |
+| `tcn` | logmel | 34 k | 50 KB | 1 ms | Causal dilated Conv1D; can run on a stream |
+| `crnn_small` | logmel | 24 k | 37 KB | 1 ms | Conv + GRU over real time steps |
+| `segment_cnn` | logmel | 3 k | 89 KB | 0.5 ms | Shared CNN per ≈ 5 s segment, averaged |
+
+\*Measured on the development PC with 1 thread and dynamic-range int8 quantisation, for 171 s
+of audio. Computing the feature takes longer than any edge model (logmel ≈ 19 ms, STFT
+≈ 28 ms, MFCC ≈ 38 ms on the same PC). Expect a Raspberry Pi to be about 5–20× slower. Use
+`profile` on the device for real numbers.
 
 ### `cnn_lstm` — the original `seq_stft_enc3` model (≈ 810 k parameters)
 ```
@@ -186,8 +211,45 @@ Input F×T×1 → Reshape F×T → Permute → T×F → LSTM 64 → Dense 32 rel
 It runs over the 2672 time frames and works with any feature: ≈ 22 k parameters with MFCC and
 ≈ 281 k with STFT.
 
-To add a model, write `builder(input_shape) -> keras.Model` and register it in `MODELS`. It can
-then be used with `--model` or in `benchmark.experiments`.
+### Edge models
+
+All five edge models start with `BatchNormalization` on the input and use batch norm plus ReLU after
+convolutions. Batch norm folds into the convolutions when exported to TFLite.
+
+**`ds_cnn`**: a depthwise-separable CNN, the standard design for keyword spotting on
+microcontrollers.
+```
+BN → Conv 3×3/2 64 → DS block /2 → 3 × DS block (64 ch) → GlobalAvgPool → Dropout 0.2 → Dense 1
+DS block = DepthwiseConv 3×3 → BN → ReLU → Conv 1×1 → BN → ReLU
+```
+
+**`ds_cnn_attn`**: the same trunk. The feature map is averaged over frequency, a Dense(1) layer
+scores each time step, and a softmax-weighted sum over time replaces global average pooling. The
+model can then focus on the moments with drop impacts instead of averaging them with silence.
+
+**`tcn`**: a temporal convolutional network. Mel bands act as channels:
+```
+(T, 64) → BN → Conv1D 1×1 32 → 5 residual blocks (dilation 1, 2, 4, 8, 16) → GlobalAvgPool1D → Dense 1
+residual block = causal Conv1D k3 → BN → ReLU → causal Conv1D k3 → BN → add → ReLU
+```
+Its receptive field is about 125 frames (≈ 16 s). Because the convolutions are causal, a device can
+process frames as they arrive and only keep a small history, instead of buffering 171 s of audio.
+
+**`crnn_small`**: three conv blocks (16/32/32 channels) shrink the frequency axis 64 → 2 and the
+time axis 4×. A GRU(32) then runs over the remaining ≈ 334 time steps. This is what `cnn_lstm`
+was presumably meant to be. It exports to TFLite, but recurrent layers are harder to quantise fully
+to int8 than convolutions.
+
+**`segment_cnn`**: the time axis is split into 32 segments (≈ 5.3 s each). One tiny shared CNN
+(Conv 16 → 2 DS blocks of 32 → Dense 16 → Dense 1) predicts each segment's intensity, and the
+window estimate is the mean. This matches the physics (rainfall adds up over time). On a device,
+each segment can be scored as soon as it is recorded and the device can sleep in between. Its
+TFLite file (89 KB) is larger than its 3 k parameters suggest because of the segment-wise
+(`TimeDistributed`) graph.
+
+### Adding a model
+Write `builder(input_shape) -> keras.Model` and register it in `MODELS`. It can then be used with
+`--model` or in `benchmark.experiments`.
 
 ## 8. Training (`train`)
 
@@ -204,6 +266,9 @@ then be used with `--model` or in `benchmark.experiments`.
    as the validation set, as in the original notebook). Per-epoch history goes to
    `history.csv` and `loss.png`.
 6. **Evaluate.** The best weights are evaluated on the test split (skip with `--no-eval`).
+7. **Profile.** The model is exported to `model.tflite` (batch 1, dynamic-range int8) and its
+   parameter count, file size, model latency and feature latency are written to
+   `efficiency.json` (skip with `--no-profile`; rerun with `profile --run R`, e.g. on the Pi).
 
 ```
 runs/<time>_<feature>_<model>/
@@ -213,6 +278,7 @@ runs/<time>_<feature>_<model>/
   history.csv  loss.png
   train.csv  test.csv
   predictions.csv  metrics.json  scatter.png
+  model.tflite  efficiency.json
 ```
 `run.json` holds everything needed to rebuild the estimator, so `--run <dir>` is enough for
 `infer`, `evaluate` and `collect --infer`.
@@ -262,7 +328,8 @@ There are two modes:
 
 `benchmark.experiments` is a list of `{name, ...train overrides}`. Each experiment is trained
 with the shared settings plus its overrides and the same seed, so every experiment gets the same
-balanced split. It is then evaluated on its test split. Results are written to `summary.csv` and
+balanced split. It is then evaluated on its test split and profiled. Accuracy and efficiency
+columns (`params`, `tflite_kb`, `tflite_ms`, `feature_ms`) are written to `summary.csv` and
 `summary.md`, sorted by MAE, after **every** experiment, so a crash or Ctrl+C keeps what
 finished. An experiment that raises an error (e.g. `cnn_lstm` on MFCC) is recorded in the
 `error` column, and the others still run.

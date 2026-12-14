@@ -70,3 +70,42 @@ def test_prepare_input_crops_and_pads():
 def test_missing_weights_raise(tmp_path):
     with pytest.raises(FileNotFoundError):
         RainfallEstimator(tmp_path / "nope.h5", "mfcc", "lstm", seq_len=4000, sampling_rate=1000)
+
+
+EDGE_MODELS = ["ds_cnn", "ds_cnn_attn", "tcn", "crnn_small", "segment_cnn"]
+LOGMEL = (64, 1336, 1)  # 171 s @ 8 kHz, hop 1024
+
+
+def test_logmel_shape_and_absolute_level():
+    assert features.feature_shape("logmel", 1368000, 8000, {"n_mels": 64, "hop_length": 1024}) == LOGMEL
+    rng = np.random.default_rng(0)
+    quiet = features.extract("logmel", rng.normal(0, 0.01, 8000), 8000)
+    loud = features.extract("logmel", rng.normal(0, 0.1, 8000), 8000)
+    assert loud.mean() - quiet.mean() == pytest.approx(20, abs=1)  # 10x amplitude = +20 dB
+
+
+@pytest.mark.parametrize("name", EDGE_MODELS)
+def test_edge_models_are_small(name):
+    model = build_model(name, LOGMEL)
+    assert model.output_shape == (None, 1)
+    assert model.count_params() < 50_000
+
+
+@pytest.mark.parametrize("name", EDGE_MODELS)
+@pytest.mark.parametrize("shape", [(13, 50, 1), (12, 7, 1)])
+def test_edge_models_accept_small_features(name, shape):
+    out = build_model(name, shape)(np.zeros((2, *shape), np.float32))
+    assert tuple(out.shape) == (2, 1)
+
+
+@pytest.mark.parametrize("name", EDGE_MODELS + ["lstm"])
+def test_tflite_export_matches_keras(name, tmp_path):
+    pytest.importorskip("tensorflow")
+    from raingauge.edge import export_tflite, tflite_latency_ms, tflite_predict
+
+    shape = (16, 64, 1)
+    model = build_model(name, shape)
+    x = np.random.default_rng(0).normal(size=(1, *shape)).astype(np.float32)
+    path = export_tflite(model, tmp_path / "m.tflite", quantize=False)
+    assert tflite_predict(path, x) == pytest.approx(float(model(x)[0, 0]), rel=1e-3, abs=1e-4)
+    assert tflite_latency_ms(path, repeats=2) > 0

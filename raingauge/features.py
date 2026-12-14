@@ -54,7 +54,30 @@ def chroma(audio: np.ndarray, sr: int, **kw) -> np.ndarray:
     return librosa.feature.chroma_stft(y=audio, sr=sr, **kw)
 
 
-FEATURES: Dict[str, Callable[..., np.ndarray]] = {"stft": stft, "mfcc": mfcc, "chroma": chroma}
+def logmel(audio: np.ndarray, sr: int, **kw) -> np.ndarray:
+    """Computes a log-scaled mel spectrogram in absolute dB.
+
+    The reference level is fixed (1.0), not the loudest frame, so the overall
+    loudness, which tracks rain intensity, is preserved.
+
+    Args:
+        audio: Mono audio samples.
+        sr: Sample rate in Hz.
+        **kw: Extra arguments for ``librosa.feature.melspectrogram``;
+            ``n_mels`` defaults to 64.
+
+    Returns:
+        Array of shape (n_mels, frames) in dB (about -100 to 0).
+    """
+    import librosa
+    kw.setdefault("n_mels", 64)
+    mel = librosa.feature.melspectrogram(y=audio, sr=sr, **kw)
+    return librosa.power_to_db(mel, ref=1.0, amin=1e-10, top_db=None)
+
+
+FEATURES: Dict[str, Callable[..., np.ndarray]] = {
+    "stft": stft, "mfcc": mfcc, "chroma": chroma, "logmel": logmel,
+}
 
 
 def get_feature(name: str) -> Callable[..., np.ndarray]:

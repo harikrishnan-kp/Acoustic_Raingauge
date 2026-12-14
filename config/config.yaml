@@ -35,10 +35,11 @@ features:                 # extra arguments passed to the librosa feature functi
   stft: {}
   mfcc: {n_mfcc: 13}
   chroma: {}
+  logmel: {n_mels: 64, hop_length: 1024}   # ~1336 frames for 171 s @ 8 kHz
 
 train:
-  feature: stft           # stft | mfcc | chroma
-  model: cnn_lstm         # cnn_lstm | lstm
+  feature: stft           # stft | mfcc | chroma | logmel
+  model: cnn_lstm         # cnn_lstm | lstm | ds_cnn | ds_cnn_attn | tcn | crnn_small | segment_cnn
   epochs: 30
   batch_size: 8
   learning_rate: 0.001
@@ -53,8 +54,13 @@ infer:
   model: cnn_lstm
 
 benchmark:
+  # name + any train.* overrides. Edge models (10k-35k params) on log-mel,
+  # compared with the original baselines.
   experiments:
-    - {name: stft_cnn_lstm, feature: stft, model: cnn_lstm}
-    - {name: stft_lstm, feature: stft, model: lstm}
+    - {name: stft_cnn_lstm, feature: stft, model: cnn_lstm, batch_size: 2}  # original; heavy
     - {name: mfcc_lstm, feature: mfcc, model: lstm}
-    - {name: chroma_lstm, feature: chroma, model: lstm}
+    - {name: logmel_ds_cnn, feature: logmel, model: ds_cnn}
+    - {name: logmel_ds_cnn_attn, feature: logmel, model: ds_cnn_attn}
+    - {name: logmel_tcn, feature: logmel, model: tcn}
+    - {name: logmel_crnn_small, feature: logmel, model: crnn_small}
+    - {name: logmel_segment_cnn, feature: logmel, model: segment_cnn}
