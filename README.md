@@ -1,5 +1,5 @@
 # Acoustic Rain Gauge
-### Inspired from [ICFOSS](https://icfoss.in/)
+### Inspired from [ICFOSS Acoustic rain gauge](https://github.com/cksajil/rainfall_monitor)
 
 ## Introduction
 Rainfall, also known as precipitation, is crucial for environmental stability. Accurate precipitation monitoring is vital for weather forecasting and creating early flood warning systems. In this project we have developed an acoustic rain gauge that estimates rainfall by using sound as input data.
@@ -44,20 +44,6 @@ python3 main.py                           # or run in the foreground
 `main.py` records audio continuously and estimates rainfall from every 180 s window. Every `db_write_interval_min` it sends the estimate to InfluxDB or LoRaWAN, along with battery data. Rain is reported only if the moisture sensor shows the plate is wet and the estimate is at least `min_threshold`. The mode is set by `field_deployed` in `config/config.yaml`:
 * `true`: field deployed. The device runs inference and reports results.
 * `false`: training mode. The device also saves every 10 s clip to `data/`, logs Davis rain gauge labels to `logs/<session>/davis_label.csv` and estimates to `logs/estimated_rainfall.csv`, and stops after `record_hours`.
-
-### Project layout
-| Path | Purpose |
-|------|---------|
-| `main.py` | Main loop: recording, inference, reporting |
-| `core/audio_rec.py` | Continuous `arecord` stream, clip saving, inference windows |
-| `core/model.py` | CNN + LSTM STFT model (`RainfallEstimator`) |
-| `core/mech_raingauge.py` | Davis tipping-bucket gauge on GPIO 13 (training labels) |
-| `plugins/` | Battery monitor (UART), moisture sensor (ADS1115), rain sensor |
-| `utils/connectivity.py` | InfluxDB / LoRaWAN (`lmic_rpi` `ttn-abp-send`) uplink |
-| `config/config.yaml` | General settings |
-| `config/cfg.json` | Per-device name, location and credentials. Put real keys in an untracked `config/cfg.local.json` |
-| `notebooks/` | Dataset creation and model training (Kaggle) |
-| `test/` | `pytest` runs unit and integration tests; `pytest -m hardware` runs tests on the Pi |
 
 ### Model training
 1. `notebooks/data_preprocessing.py` pairs the recorded wav files with the Davis labels and balances the zero-rain samples.
