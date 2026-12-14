@@ -1,4 +1,4 @@
-# Acoustic Rain Gauge — research branch (`dev`)
+# Acoustic Rain Gauge — research branch
 ### Inspired from [ICFOSS Acoustic rain gauge](https://github.com/cksajil/rainfall_monitor)
 
 An acoustic rain gauge estimates rainfall from the sound of rain drops on a plate, recorded by a USB
@@ -136,7 +136,7 @@ pytest -m hardware     # on the Pi with the microphone connected
 * USB microphone (Jieli Technology UACDemoV1.0)
 * [Davis AeroCone 6466M](https://www.amazon.de/-/en/Davis-AeroCone-6466M-Gauge-Sensor/dp/B08629NFVG)
   tipping-bucket rain gauge (0.2 mm per tip) on BCM pin 13
-* Raspberry Pi 4 — see [docs/help/help.md](docs/help/help.md) for OS and network notes
+* Raspberry Pi 4 — see [docs/help.md](docs/help.md) for OS and network notes
 
 ## License
 MIT — see [LICENSE](LICENSE).
