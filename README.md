@@ -10,6 +10,9 @@ test inference, evaluation and benchmarking**. The field-device code (moisture g
 monitoring, LoRaWAN / InfluxDB reporting, systemd service) lives in the
 [`deployment`](../../tree/deployment) branch.
 
+See [docs/system.md](docs/system.md) for how the system works (data flow, timing, dataset
+building, models, evaluation) and its known limitations.
+
 <img src="assets/experiment_setup.jpeg" alt="Experiment Setup" width="500"/>
 
 ## Layout
