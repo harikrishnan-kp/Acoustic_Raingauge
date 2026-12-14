@@ -1,5 +1,5 @@
 # Acoustic Rain Gauge
-### R & D project by [ICFOSS](https://icfoss.in/)
+### Inspired from [ICFOSS](https://icfoss.in/)
 
 ## Introduction
 Rainfall, also known as precipitation, is crucial for environmental stability. Accurate precipitation monitoring is vital for weather forecasting and creating early flood warning systems. In this project we have developed an acoustic rain gauge that estimates rainfall by using sound as input data.
@@ -10,13 +10,6 @@ Rainfall, also known as precipitation, is crucial for environmental stability. A
 
 ## Installation and Setup
 The setup guide can be found [here](https://github.com/cksajil/rainfall_monitor/blob/gitlab/docs/rain_gauge_setup_guide.md).
-
-## Live Data and Visualization
-
-![grafana](https://raw.githubusercontent.com/cksajil/rainfall_monitor/gitlab/docs/images/data_visualisation.png)
-
-### [Click here](http://117.223.185.200:3000/d/d6zIvsjIz/rain_pi_2?orgId=3&refresh=1m) to see live data from our acoustic rain gauge
-
 
 ## Components used
 #### Data Acquisition Devices (DAQs)
@@ -83,23 +76,5 @@ python3 main.py                           # or run in the foreground
 
 **Table 1:** Performance of LSTM model on various features
 
-## Team Members
-1. [Gopika T G](https://github.com/GopikaTG)
-2. [Sajil C K](https://github.com/cksajil/)
-3. [Manu Mohan M S](https://github.com/MMS731)
-4. [Aiswarya Babu](https://github.com/aiswaryaaishh)
-5. [Harikrishnan K P](https://github.com/harikrishnan-kp)
-
 ## License
 This project is licensed under the MIT License - see the [LICENSE](https://raw.githubusercontent.com/cksajil/rainfall_monitor/gitlab/LICENSE) file for details.
-
-## Contact Information
-
-You can find us at:
-
-**ICFOSS**<br>
-Greenfield Stadium,<br>
-Opposite University of Kerala Campus, Karyavattom,<br>
-Thiruvananthapuram, Kerala 695581
-
-For more information, visit our [website](https://icfoss.in/).
