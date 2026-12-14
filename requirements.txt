@@ -1,10 +1,12 @@
+# Training / evaluation workstation
 numpy
+scipy
+pandas
+scikit-learn
+matplotlib
 librosa
-keras
+soundfile
 tensorflow
+keras
 PyYAML
-influxdb-client
-pyserial
-Adafruit-ADS1x15
-RPi.GPIO
 pytest

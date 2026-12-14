@@ -1,0 +1,3 @@
+# Raspberry Pi: data collection and live test inference
+-r requirements.txt
+RPi.GPIO

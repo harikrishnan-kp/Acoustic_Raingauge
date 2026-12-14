@@ -1,28 +1,60 @@
-# General settings. Device name, location and InfluxDB / LoRaWAN credentials
-# live in cfg.json (put real credentials in an untracked cfg.local.json).
+# Acoustic rain gauge: data collection, training, inference and evaluation.
+# Relative paths are resolved against the repository root.
+# Any value can be overridden from the CLI, e.g. --set train.epochs=5
 
-# logs (written to logs/ in training mode)
-audio_log_filename: audio_recording_log.txt
-rain_log_filename: estimated_rainfall.csv
+paths:
+  data_dir: data          # `collect` sessions: data/<session>/wav/*.wav + davis_label.csv
+  datasets_dir: datasets  # `prepare` output: datasets/<name>/windows/*.npy + index.csv
+  runs_dir: runs          # `train` / `benchmark` output
+  logs_dir: logs
 
-# audio recording
-record_hours: 168          # training mode only: how long to collect data
-sample_duration_sec: 10    # length of each saved wav clip
-resolution: "S32"          # arecord sample format: S16, S16_LE, S32 or S32_LE
-sampling_rate: 8000
-channels: 1
+audio:
+  sampling_rate: 8000
+  resolution: S32         # arecord sample format: S16, S16_LE, S32 or S32_LE
+  channels: 1
+  clip_sec: 10            # length of each saved wav clip
 
-# model (weights are loaded from model/<infer_model_name>)
-infer_interval_sec: 180    # audio window per estimate; matches the Davis logging interval
-infer_model_name: seq_stft_enc3.hdf5
-seq_len: 1368000           # samples fed to the model (171 s @ 8 kHz)
+collect:
+  hours: 168              # how long a collection session runs
+  davis_pin: 13           # BCM pin of the Davis AeroCone tipping bucket
+  bucket_mm: 0.2          # rainfall per bucket tip
+  max_tips_per_interval: 50  # more tips than this in one interval are treated as noise
 
-# general
-field_deployed: false      # false = training mode: save wavs + log Davis gauge labels
-db_write_interval_min: 3   # how often to send data; a multiple of infer_interval_sec / 60
-min_threshold: 0.6         # mm accumulated before rain is reported
-moisture_threshold: 16000  # rain is reported only when moisture reading is below this
+# Both the Davis label interval and the model input window.
+window_sec: 180
 
-# optional rain sensor plugin (BCM pin numbers)
-# rain_sensor_power_pin: 23
-# rain_sensor_input_pin: 24
+dataset:
+  seq_len: 1368000        # samples fed to the model (171 s @ 8 kHz), taken from the end of each window
+  false_tip_filter:       # the Davis gauge logs a spurious tip around 06:00 every day
+    enabled: true
+    start: "05:55"
+    end: "06:05"
+    value_mm: 0.2
+
+features:                 # extra arguments passed to the librosa feature functions
+  stft: {}
+  mfcc: {n_mfcc: 13}
+  chroma: {}
+
+train:
+  feature: stft           # stft | mfcc | chroma
+  model: cnn_lstm         # cnn_lstm | lstm
+  epochs: 30
+  batch_size: 8
+  learning_rate: 0.001
+  test_size: 0.25
+  zero_ratio: 0.2         # zero-rain samples kept, as a fraction of non-zero samples (null = keep all)
+  seed: 42
+
+infer:
+  # Weights used by `infer` / `collect --infer` when no --run is given.
+  weights: model/seq_stft_enc3.hdf5
+  feature: stft
+  model: cnn_lstm
+
+benchmark:
+  experiments:
+    - {name: stft_cnn_lstm, feature: stft, model: cnn_lstm}
+    - {name: stft_lstm, feature: stft, model: lstm}
+    - {name: mfcc_lstm, feature: mfcc, model: lstm}
+    - {name: chroma_lstm, feature: chroma, model: lstm}

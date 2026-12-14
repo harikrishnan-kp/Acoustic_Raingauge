@@ -1,36 +1,20 @@
-# Ignore Mac system files
-.DS_store
+# OS / editors
+.DS_Store
+.vscode/
+.idea/
 
-# Byte-compiled / optimized / DLL files
+# Python
 __pycache__/
 *.pyc
-*.o
-
-# Executables
-# ttn-abp-send
-
-
-# Ignore virtual environment
 venv/
-
-# Ignore jupyter checkpoint
+.venv/
+.pytest_cache/
 .ipynb_checkpoints/
 
-# Ignore temporary locations and files
-saved_TF_model/
-*.tflite
-
-# Ignore Influxdb API credentials
-config/influxdb_api.yaml
-config/lorawan_keys.yaml
-
-
-# IDE specific
-.vscode/
-# Device credentials (copy cfg.json to cfg.local.json and fill in)
-config/cfg.local.json
-
-# Runtime folders created on the device
+# Generated data (see README)
 data/
+datasets/
+runs/
 logs/
 model/
+*.tflite

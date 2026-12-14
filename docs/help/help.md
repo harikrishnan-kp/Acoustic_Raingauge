@@ -22,8 +22,6 @@
     * [BCM2711 datasheet](BCM2711-datasheet.pdf)
 
 ## PERIPHERALS
-* UART in python and c: https://www.electronicwings.com/raspberry-pi/raspberry-pi-uart-communication-using-python-and-c
-* Enabling UART for battery monitoring: https://www.electronicwings.com/raspberry-pi/raspberry-pi-uart-communication-using-python-and-c        
 * Default state of gpio pins in raspberry pi : https://roboticsbackend.com/raspberry-pi-gpios-default-state/
 
 ## NETWORKS
@@ -53,50 +51,6 @@ network:
 	    * sudo netplan generate
         * sudo netplan apply	
 
-## INSTALLATION
-### 1. Install the WiringPi library 
-
-The [WiringPi](https://github.com/WiringPi/WiringPi) library provides the Raspberry Pi GPIO interface. Follow the instructions in that repository or do the following.
-
-```bash
-# Clone the repository 
-$ git clone https://github.com/WiringPi/WiringPi.git 
-
-# Access the wiringPi folder 
-$ cd WiringPi 
-
-# Build the library
-$ ./build 
-```
-### 2. Compile [LoraWANPi](https://github.com/lucasmaziero/lmic-rpi-fox.git) 
-
-```bash
-# Access the lmic_rpi folder 
-$ cd /home/pi/raingauge/src/lmic_rpi/examples/ttn-abp-send 
-
-# Make the project 
-# This will generate the executable for LoraWAN communication
-$ make 
-
-# Add the executable to system path
-$ nano ~/.bashrc
-
-# Appened the following line to the end of .bashrc file 
-$ export PATH="$PATH:/home/pi/raingauge/src/lmic_rpi/examples/ttn-abp-send"
-
-# to avoid rebooting after change
-$ source ~/.bashrc
-
-# Usage
-# LED flag (0/1) can be used as an indication for data sending
-$ ttn-abp-send <DevAddr> <Nwkskey> <Appskey> <Rain_mm> <solar_V> <battery_V> <solar_I> <battery_I> <LED_FLAG>
-```
-
-### 3. Add device to zerotier
+## REMOTE ACCESS
 Follow the instructions on [Zerotier for Raspberry Pi Tutorial](https://pimylifeup.com/raspberry-pi-zerotier/). Go to  [Zerotier](https://my.zerotier.com/) platform and login with the credentials shared via email/open project to monitor/connect to device IPs. 
 
-## RUN A SCRIPT ON STARTUP IN LINUX
-
-### Run the script as service
-* how to run a script on startup in Linux : https://www.tutorialspoint.com/run-a-script-on-startup-in-linux
-* [another link](service_in_linux.md)

@@ -1,58 +1,130 @@
-# Acoustic Rain Gauge
+# Acoustic Rain Gauge — research branch (`dev`)
 ### Inspired from [ICFOSS Acoustic rain gauge](https://github.com/cksajil/rainfall_monitor)
 
-## Introduction
-Rainfall, also known as precipitation, is crucial for environmental stability. Accurate precipitation monitoring is vital for weather forecasting and creating early flood warning systems. In this project we have developed an acoustic rain gauge that estimates rainfall by using sound as input data.
+An acoustic rain gauge estimates rainfall from the sound of rain drops on a plate, recorded by a USB
+microphone on a Raspberry Pi. A Davis AeroCone tipping-bucket gauge next to it provides the
+reference labels.
 
-<img src="https://raw.githubusercontent.com/cksajil/rainfall_monitor/gitlab/docs/images/experiment_setup.jpeg" alt="Experiment Setup" width="500"/>
+This branch contains only the research workflow: **data collection, dataset preparation, training,
+test inference, evaluation and benchmarking**. The field-device code (moisture gating, battery
+monitoring, LoRaWAN / InfluxDB reporting, systemd service) lives in the
+[`deployment`](../../tree/deployment) branch.
 
-**Figure 1:** Experiment setup
+<img src="docs/images/experiment_setup.jpeg" alt="Experiment Setup" width="500"/>
 
-## Installation and Setup
-The setup guide can be found [here](https://github.com/cksajil/rainfall_monitor/blob/gitlab/docs/rain_gauge_setup_guide.md).
+## Layout
 
-## Components used
-#### Data Acquisition Devices (DAQs)
-1. [USB Mic, Jieli Technology UACDemoV1.0](https://www.amazon.in/USB-Microphone/s?k=USB+Microphone)
-2. [Davis AeroCone 6466M Rain Gauge](https://www.amazon.de/-/en/Davis-AeroCone-6466M-Gauge-Sensor/dp/B08629NFVG) - The mechanical rain gauge used as a reference for comparing rainfall against acoustic readings.
-#### Processing device
-2. [Raspberry Pi](https://en.wikipedia.org/wiki/Raspberry_Pi) - Used as a DAQ device for high-resolution and high-sampling-rate audio recording.
-
-
-## Data Collection
-
-#### Data from USB Mic and Raspberry Pi
-The USB mic captures audio files saved in WAV format with a fixed duration. The parameters for the audio files (e.g., sampling rate, sample duration, bit size, total recording time, etc.) can be set in the `config.yaml` file. The recorded audio files are analyzed for deep learning modeling.
-
-The recorded WAV files are saved with a timestamp (`yyyy_mm_dd_hh_mm_ss_millisec.wav`) as shown below:
-
-`2023_11_06_16_13_11_011224.wav`
-
-#### Datasets Available on Kaggle
-1. [Rain_Data_Master_2023](https://www.kaggle.com/datasets/sajilck/rain-data-master-2023) - Contains all audio recordings and rainfall data from the mechanical rain gauge collected so far. Note that files have different durations (10 sec and 3 sec) and sampling rates (48K & 8K).
-2. [Rain_Data_Master_8K](https://www.kaggle.com/datasets/sajilck/rain-data-master-8k) - Contains a downsampled version of [Rain_Data_Master_2023](https://www.kaggle.com/datasets/sajilck/rain-data-master-2023) with a uniform sample rate of 8K.
-
-## Usage
-The device runs `main.py`, which is installed as a systemd service (`raingauge.service`) by `setup.sh`.
-
-```bash
-sudo systemctl start raingauge.service    # start
-journalctl -u raingauge.service -f        # follow logs
-python3 main.py                           # or run in the foreground
+```
+config/config.yaml     all settings (audio, dataset, features, training, benchmark)
+raingauge/             python package, run with `python -m raingauge <command>`
+  cli.py               command line
+  audio.py             gap-free arecord recording into wav clips / windows
+  davis.py             Davis tipping-bucket gauge (GPIO) -> label CSV
+  collect.py           data collection session on the Pi
+  dataset.py           pair clips with labels, cut windows, balance, split
+  features.py          stft / mfcc / chroma
+  models.py            cnn_lstm (original seq_stft model) / lstm
+  estimator.py         load a model, estimate rainfall from audio
+  train.py, evaluate.py, infer.py, benchmark.py
+scripts/setup_pi.sh    install recording dependencies on the Raspberry Pi
+test/                  unit + integration tests (hardware tests are opt-in)
 ```
 
-`main.py` records audio continuously and estimates rainfall from every 180 s window. Every `db_write_interval_min` it sends the estimate to InfluxDB or LoRaWAN, along with battery data. Rain is reported only if the moisture sensor shows the plate is wet and the estimate is at least `min_threshold`. The mode is set by `field_deployed` in `config/config.yaml`:
-* `true`: field deployed. The device runs inference and reports results.
-* `false`: training mode. The device also saves every 10 s clip to `data/`, logs Davis rain gauge labels to `logs/<session>/davis_label.csv` and estimates to `logs/estimated_rainfall.csv`, and stops after `record_hours`.
+Generated folders (git-ignored): `data/` recorded sessions, `datasets/` prepared datasets,
+`runs/` training runs and benchmarks, `logs/`, `model/` downloaded weights.
 
-### Model training
-1. `notebooks/data_preprocessing.py` pairs the recorded wav files with the Davis labels and balances the zero-rain samples.
-2. `notebooks/data_postprocessing.ipynb` stitches the clips into 171 s sequences for each 3 minute label.
-3. `notebooks/model_training_&_validation .ipynb` trains the STFT CNN + LSTM model. Copy the resulting `.hdf5` file to `model/` and set `infer_model_name`.
+## Setup
 
-`test/other/inferencing.py` runs the model offline on a folder of recorded clips.
+Training machine:
+```bash
+python3 -m venv venv && source venv/bin/activate
+pip install -r requirements.txt
+```
 
-## Results
+Raspberry Pi (data collection / live test inference):
+```bash
+./scripts/setup_pi.sh
+arecord -l        # check the USB microphone is listed
+```
+
+## Workflow
+
+Global options come before the command: `--config FILE`, `--set section.key=value` (repeatable),
+`--log-level DEBUG`. Every command has `--help`.
+
+### 1. Collect data (Raspberry Pi)
+```bash
+python -m raingauge collect --hours 168
+```
+Creates `data/<session>/` with `wav/` (10 s clips named by start time,
+`2023_11_06_16_13_11_011224.wav`), `davis_label.csv` (`time, rainfall` every `window_sec` = 180 s)
+and `collect.log`. Options: `--no-davis` (audio only), `--infer --run runs/<run>` (also log live
+model estimates to `estimates.csv`).
+
+### 2. Prepare a dataset
+```bash
+python -m raingauge prepare --session data/<session1> --session data/<session2> --out datasets/enc3
+# or any folder of clips + label CSV, e.g. the Kaggle data:
+python -m raingauge prepare --audio-dir rainfall_sound_8k --labels rain_data_mechanical.csv --out datasets/kaggle
+```
+For each label the clips overlapping its 180 s window are trimmed and stitched; the last
+`seq_len` samples (171 s) are saved as `windows/<time>.npy` and listed in `index.csv`. Windows
+with too little audio are skipped and the Davis gauge's spurious 06:00 tip is dropped
+(`dataset.false_tip_filter`). Clips with another sampling rate are resampled.
+
+### 3. Train
+```bash
+python -m raingauge train --dataset datasets/enc3                     # stft + cnn_lstm (config)
+python -m raingauge train --dataset datasets/enc3 --feature mfcc --model lstm --epochs 50
+```
+Dry windows are subsampled to `train.zero_ratio` × rainy windows, then split randomly
+(`train.test_size`, `train.seed`). The run folder `runs/<time>_<feature>_<model>/` holds
+`model.weights.h5` (best validation loss), `run.json`, `history.csv`, `loss.png`,
+`train.csv` / `test.csv` and the test-set evaluation.
+
+> `cnn_lstm` on the full STFT (1025 × 2672) needs a lot of GPU memory; on a 4 GB card use
+> `--batch-size 1` or `2`.
+
+### 4. Test inference
+```bash
+python -m raingauge infer --audio-dir data/<session>/wav --run runs/<run>    # offline
+python -m raingauge infer --live --hours 2 --run runs/<run>                  # Pi microphone
+python -m raingauge infer --audio-dir <dir> --weights model/seq_stft_enc3.hdf5  # older weight files
+```
+Writes `time, rainfall_estimate` rows (default `logs/estimates_<time>.csv`). Without `--run`,
+`--weights` (or `infer.weights`) is loaded with `infer.feature` / `infer.model`.
+
+### 5. Evaluate
+```bash
+python -m raingauge evaluate --run runs/<run>                          # its test split
+python -m raingauge evaluate --run runs/<run> --dataset datasets/other  # a whole other dataset
+python -m raingauge evaluate --estimates estimates.csv --labels data/<session>/davis_label.csv
+```
+Reports MAE, RMSE, R², Pearson / Spearman correlation, MAPE on rainy windows and total rainfall
+error, and writes `predictions.csv`, `metrics.json` and `scatter.png`.
+
+### 6. Benchmark features and models
+```bash
+python -m raingauge benchmark --dataset datasets/enc3
+python -m raingauge benchmark --dataset datasets/enc3 --only stft_lstm,mfcc_lstm --epochs 10
+```
+Trains and evaluates every entry of `benchmark.experiments` (any `train.*` key can be set per
+experiment) on the same split and writes `runs/benchmark_<time>/summary.csv` / `summary.md`,
+sorted by MAE. A failing experiment is recorded in the `error` column and the others continue.
+
+## Tests
+```bash
+pytest                 # unit + integration (synthetic data, CPU)
+pytest -m hardware     # on the Pi with the microphone connected
+```
+
+## Datasets on Kaggle
+1. [Rain_Data_Master_2023](https://www.kaggle.com/datasets/sajilck/rain-data-master-2023) — all audio
+   recordings and mechanical gauge readings (10 s and 3 s clips, 48 kHz and 8 kHz).
+2. [Rain_Data_Master_8K](https://www.kaggle.com/datasets/sajilck/rain-data-master-8k) — the same,
+   downsampled to 8 kHz.
+
+## Results (original notebooks)
 
 | Epochs | Model | Features | MAPE   | R²     | Correlation |
 |--------|-------|----------|--------|--------|-------------|
@@ -60,7 +132,11 @@ python3 main.py                           # or run in the foreground
 | 25     | LSTM  | Chroma   | 45.15% | 0.9700 | 0.1982      |
 | 25     | LSTM  | MFCC     | 96.53% | 0.3418 | 0.4469      |
 
-**Table 1:** Performance of LSTM model on various features
+## Hardware
+* USB microphone (Jieli Technology UACDemoV1.0)
+* [Davis AeroCone 6466M](https://www.amazon.de/-/en/Davis-AeroCone-6466M-Gauge-Sensor/dp/B08629NFVG)
+  tipping-bucket rain gauge (0.2 mm per tip) on BCM pin 13
+* Raspberry Pi 4 — see [docs/help/help.md](docs/help/help.md) for OS and network notes
 
 ## License
-This project is licensed under the MIT License - see the [LICENSE](https://raw.githubusercontent.com/cksajil/rainfall_monitor/gitlab/LICENSE) file for details.
+MIT — see [LICENSE](LICENSE).
