@@ -5,17 +5,33 @@ from typing import Callable, Dict, Tuple
 
 
 def _cnn_out_side(n: int) -> int:
-    """Size of one spatial axis after the cnn_lstm conv/pool stack."""
+    """Returns the size of one spatial axis after the cnn_lstm conv/pool stack.
+
+    Args:
+        n: Input size along the axis.
+
+    Returns:
+        Output size; less than 1 means the input is too small.
+    """
     for kernel, pool in ((8, 8), (4, 4), (2, 2)):
         n = (n - kernel + 1) // pool
     return n
 
 
 def cnn_lstm(input_shape: Tuple[int, int, int]):
-    """
-    The original CNN + LSTM regressor (seq_stft_enc3). Layer order must stay
-    the same so older ``.hdf5`` weight files still load.
-    Needs a large input such as the STFT (1025 x 2672).
+    """Builds the original CNN + LSTM regressor (seq_stft_enc3).
+
+    The layer order must stay the same so older ``.hdf5`` weight files still
+    load. Needs a large input such as the STFT (1025 x 2672).
+
+    Args:
+        input_shape: (feature, time, 1) input shape.
+
+    Returns:
+        An uncompiled ``keras.Sequential`` model with one output.
+
+    Raises:
+        ValueError: If either side of the input is smaller than 127.
     """
     from keras.layers import LSTM, Conv2D, Dense, Input, MaxPooling2D, Reshape
     from keras.models import Sequential
@@ -42,7 +58,14 @@ def cnn_lstm(input_shape: Tuple[int, int, int]):
 
 
 def lstm(input_shape: Tuple[int, int, int]):
-    """LSTM over the time axis of the feature; works for any feature size."""
+    """Builds an LSTM over the time axis of the feature; works for any feature size.
+
+    Args:
+        input_shape: (feature, time, 1) input shape.
+
+    Returns:
+        An uncompiled ``keras.Sequential`` model with one output.
+    """
     from keras.layers import LSTM, Dense, Input, Permute, Reshape
     from keras.models import Sequential
 
@@ -61,6 +84,18 @@ MODELS: Dict[str, Callable] = {"cnn_lstm": cnn_lstm, "lstm": lstm}
 
 
 def build_model(name: str, input_shape: Tuple[int, int, int]):
+    """Builds a model by name.
+
+    Args:
+        name: Key of :data:`MODELS`.
+        input_shape: (feature, time, 1) input shape.
+
+    Returns:
+        An uncompiled Keras model.
+
+    Raises:
+        ValueError: If the name is unknown or the input does not fit the model.
+    """
     try:
         builder = MODELS[name]
     except KeyError:

@@ -16,9 +16,18 @@ logger = logging.getLogger(__name__)
 
 
 def regression_metrics(y_true, y_pred) -> dict:
-    """
-    MAE, RMSE, R², Pearson/Spearman correlation, MAPE on rainy windows only
-    (as in the original notebook) and the error in total rainfall.
+    """Computes the rainfall regression metrics.
+
+    Args:
+        y_true: Davis gauge rainfall per window in mm.
+        y_pred: Estimated rainfall per window in mm.
+
+    Returns:
+        Dict with ``n``, ``n_rain``, ``mae``, ``rmse``, ``r2``, ``pearson``,
+        ``spearman``, ``mape_rain_pct`` (MAPE over rainy windows only, as in
+        the original notebook), ``total_true_mm``, ``total_pred_mm`` and
+        ``total_error_pct``. Metrics that are undefined for the input (e.g.
+        correlation of a constant series) are NaN.
     """
     from scipy import stats
     from sklearn.metrics import r2_score
@@ -45,6 +54,14 @@ def regression_metrics(y_true, y_pred) -> dict:
 
 
 def format_metrics(m: dict) -> str:
+    """Formats metrics from :func:`regression_metrics` as one log line.
+
+    Args:
+        m: Metrics dict.
+
+    Returns:
+        Human-readable summary.
+    """
     return (f"n={m['n']} (rain {m['n_rain']})  MAE={m['mae']:.3f} mm  RMSE={m['rmse']:.3f} mm  "
             f"R²={m['r2']:.3f}  r={m['pearson']:.3f}  ρ={m['spearman']:.3f}  "
             f"MAPE(rain)={m['mape_rain_pct']:.1f}%  total {m['total_pred_mm']:.1f} / "
@@ -52,9 +69,20 @@ def format_metrics(m: dict) -> str:
 
 
 def evaluate_run(run_dir, dataset_dir: Optional[str] = None, out_dir: Optional[Path] = None) -> dict:
-    """
-    Evaluate a run on its own test split, or on every window of another
-    prepared dataset. Writes predictions.csv, metrics.json and scatter.png.
+    """Evaluates a trained run.
+
+    Writes ``predictions.csv``, ``metrics.json`` and ``scatter.png``.
+    Metrics use the estimates clipped at 0, as reported by the device.
+
+    Args:
+        run_dir: Run folder from ``train``.
+        dataset_dir: If given, evaluate every window of this dataset instead
+            of the run's test split.
+        out_dir: Output folder. Defaults to the run folder (test split) or
+            ``<run>/eval_<dataset name>``.
+
+    Returns:
+        The metrics dict.
     """
     from .estimator import RainfallEstimator
     from .train import make_sequence
@@ -85,9 +113,21 @@ def evaluate_run(run_dir, dataset_dir: Optional[str] = None, out_dir: Optional[P
 
 def compare_with_labels(estimates_csv, labels_csv, tolerance_sec: float = 90,
                         out_dir: Optional[Path] = None) -> dict:
-    """
-    Match each estimate (``infer`` / ``collect --infer`` output) with the
-    nearest Davis label within ``tolerance_sec`` and compute metrics.
+    """Compares inference output with Davis gauge labels.
+
+    Each estimate is matched with the nearest label within ``tolerance_sec``;
+    unmatched estimates are ignored. Writes ``comparison.csv``,
+    ``comparison_metrics.json`` and ``comparison.png``.
+
+    Args:
+        estimates_csv: CSV with ``time, rainfall_estimate`` from ``infer`` or
+            ``collect --infer``.
+        labels_csv: Davis label CSV.
+        tolerance_sec: Maximum time difference between estimate and label.
+        out_dir: Output folder. Defaults to the folder of ``estimates_csv``.
+
+    Returns:
+        The metrics dict.
     """
     from .dataset import read_labels
 
@@ -110,6 +150,14 @@ def compare_with_labels(estimates_csv, labels_csv, tolerance_sec: float = 90,
 
 
 def scatter_plot(y_true, y_pred, path: Path, title: str = "") -> None:
+    """Plots estimates against gauge rainfall with a y = x reference line.
+
+    Args:
+        y_true: Davis gauge rainfall in mm.
+        y_pred: Estimated rainfall in mm.
+        path: PNG file to write.
+        title: Plot title.
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

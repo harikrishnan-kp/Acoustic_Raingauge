@@ -1,5 +1,4 @@
-"""
-Data collection on the Raspberry Pi.
+"""Data collection on the Raspberry Pi.
 
 A session records every clip to ``<data_dir>/<session>/wav/`` and the Davis
 gauge rainfall every ``window_sec`` to ``<data_dir>/<session>/davis_label.csv``.
@@ -25,11 +24,34 @@ ESTIMATE_FILE = "estimates.csv"
 
 
 def new_session_dir(cfg: dict) -> Path:
+    """Creates a session folder named after the current time.
+
+    Args:
+        cfg: Loaded config (uses ``paths.data_dir``).
+
+    Returns:
+        The new folder, e.g. ``data/2026_12_14_09_57_46_066732``.
+    """
     return ensure_dir(Path(cfg["paths"]["data_dir"]) / timestamp_name(datetime.now()))
 
 
 def collect(cfg: dict, session_dir: Path, hours: Optional[float] = None, davis: bool = True,
             estimator=None, stop: Optional[threading.Event] = None) -> None:
+    """Runs a data collection session.
+
+    Blocks until ``hours`` have passed, ``stop`` is set, or the process is
+    interrupted. The recorder and gauge are stopped on exit.
+
+    Args:
+        cfg: Loaded config.
+        session_dir: Folder for ``wav/``, the label CSV and estimates.
+        hours: Session length. Defaults to ``collect.hours``.
+        davis: Log Davis gauge labels (needs ``RPi.GPIO``).
+        estimator: Optional :class:`~raingauge.estimator.RainfallEstimator`;
+            if given, each window is also estimated and logged to
+            ``estimates.csv``.
+        stop: Event that ends the session when set.
+    """
     hours = float(hours if hours is not None else cfg["collect"]["hours"])
     window_sec = float(cfg["window_sec"])
     stop = stop or threading.Event()
@@ -72,4 +94,12 @@ def collect(cfg: dict, session_dir: Path, hours: Optional[float] = None, davis: 
 
 
 def _seconds_left(end: datetime) -> float:
+    """Returns the seconds until ``end``, never negative.
+
+    Args:
+        end: Target time.
+
+    Returns:
+        Remaining seconds.
+    """
     return max(0.0, (end - datetime.now()).total_seconds())

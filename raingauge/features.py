@@ -8,17 +8,48 @@ import numpy as np
 
 
 def stft(audio: np.ndarray, sr: int, **kw) -> np.ndarray:
+    """Computes the magnitude short-time Fourier transform.
+
+    Args:
+        audio: Mono audio samples.
+        sr: Sample rate in Hz (unused; kept for a uniform signature).
+        **kw: Extra arguments for ``librosa.stft`` (e.g. ``n_fft``).
+
+    Returns:
+        Array of shape (1 + n_fft // 2, frames).
+    """
     import librosa
     return np.abs(librosa.stft(audio, **kw))
 
 
 def mfcc(audio: np.ndarray, sr: int, **kw) -> np.ndarray:
+    """Computes mel-frequency cepstral coefficients.
+
+    Args:
+        audio: Mono audio samples.
+        sr: Sample rate in Hz.
+        **kw: Extra arguments for ``librosa.feature.mfcc``; ``n_mfcc``
+            defaults to 13.
+
+    Returns:
+        Array of shape (n_mfcc, frames).
+    """
     import librosa
     kw.setdefault("n_mfcc", 13)
     return librosa.feature.mfcc(y=audio, sr=sr, **kw)
 
 
 def chroma(audio: np.ndarray, sr: int, **kw) -> np.ndarray:
+    """Computes the chromagram.
+
+    Args:
+        audio: Mono audio samples.
+        sr: Sample rate in Hz.
+        **kw: Extra arguments for ``librosa.feature.chroma_stft``.
+
+    Returns:
+        Array of shape (12, frames).
+    """
     import librosa
     return librosa.feature.chroma_stft(y=audio, sr=sr, **kw)
 
@@ -27,6 +58,17 @@ FEATURES: Dict[str, Callable[..., np.ndarray]] = {"stft": stft, "mfcc": mfcc, "c
 
 
 def get_feature(name: str) -> Callable[..., np.ndarray]:
+    """Looks up a feature extractor by name.
+
+    Args:
+        name: Key of :data:`FEATURES`.
+
+    Returns:
+        The extractor function.
+
+    Raises:
+        ValueError: If the name is unknown.
+    """
     try:
         return FEATURES[name]
     except KeyError:
@@ -34,15 +76,47 @@ def get_feature(name: str) -> Callable[..., np.ndarray]:
 
 
 def extract(name: str, audio: np.ndarray, sr: int, params: dict | None = None) -> np.ndarray:
-    """Feature of one audio window, shaped (feature, time, 1) for the models."""
+    """Computes a feature of one audio window in the shape the models expect.
+
+    Args:
+        name: Feature name, see :data:`FEATURES`.
+        audio: Mono audio samples.
+        sr: Sample rate in Hz.
+        params: Extra arguments for the extractor.
+
+    Returns:
+        float32 array of shape (feature, time, 1).
+    """
     out = get_feature(name)(np.asarray(audio, dtype=np.float32), sr, **(params or {}))
     return out.astype(np.float32)[..., np.newaxis]
 
 
 def feature_shape(name: str, seq_len: int, sr: int, params: dict | None = None) -> Tuple[int, int, int]:
+    """Returns the feature shape for ``seq_len`` samples (cached).
+
+    Args:
+        name: Feature name.
+        seq_len: Number of audio samples per window.
+        sr: Sample rate in Hz.
+        params: Extra arguments for the extractor.
+
+    Returns:
+        The (feature, time, 1) shape, used as the model input shape.
+    """
     return _feature_shape(name, seq_len, sr, tuple(sorted((params or {}).items())))
 
 
 @lru_cache(maxsize=None)
 def _feature_shape(name, seq_len, sr, params):
+    """Cached helper for :func:`feature_shape`; runs the extractor on silence.
+
+    Args:
+        name: Feature name.
+        seq_len: Number of audio samples.
+        sr: Sample rate in Hz.
+        params: Extractor arguments as a sorted tuple of items (hashable).
+
+    Returns:
+        The (feature, time, 1) shape.
+    """
     return extract(name, np.zeros(seq_len, dtype=np.float32), sr, dict(params)).shape

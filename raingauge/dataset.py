@@ -1,5 +1,4 @@
-"""
-Build a training dataset from recorded wav clips and Davis gauge labels.
+"""Build a training dataset from recorded wav clips and Davis gauge labels.
 
 For every label (rainfall in the ``window_sec`` ending at ``time``) the clips
 overlapping that window are trimmed to it and concatenated; the last
@@ -31,18 +30,36 @@ WINDOWS_DIR = "windows"
 
 @dataclass(frozen=True)
 class Clip:
+    """One recorded wav clip.
+
+    Attributes:
+        path: Wav file.
+        start: Recording start time, from the file name.
+        duration: Length in seconds, from the wav header.
+    """
+
     path: Path
     start: datetime
     duration: float  # seconds
 
     @property
     def end(self) -> datetime:
+        """Time the clip ends (``start + duration``)."""
         return self.start + timedelta(seconds=self.duration)
 
 
 # ------------------------------------------------------------------ inputs
 def list_clips(audio_dirs: Iterable[Path]) -> List[Clip]:
-    """All timestamp-named wav files in the given folders, oldest first."""
+    """Lists all timestamp-named wav files in the given folders.
+
+    Files whose name is not a timestamp are skipped with a warning.
+
+    Args:
+        audio_dirs: Folders to search (not recursive).
+
+    Returns:
+        Clips sorted by start time.
+    """
     import soundfile as sf
 
     clips = []
@@ -58,7 +75,19 @@ def list_clips(audio_dirs: Iterable[Path]) -> List[Clip]:
 
 
 def read_labels(label_csvs: Iterable[Path]) -> pd.DataFrame:
-    """Davis label CSVs (``time, rainfall``) merged, sorted and de-duplicated."""
+    """Reads and merges Davis label CSVs.
+
+    Args:
+        label_csvs: CSV files with ``time`` and ``rainfall`` columns
+            (``time_stamp`` / ``rainfall_mm`` are accepted as old names).
+
+    Returns:
+        DataFrame with ``time`` (datetime) and ``rainfall`` (float), sorted by
+        time with duplicate times removed.
+
+    Raises:
+        ValueError: If no files are given or a file lacks the columns.
+    """
     frames = []
     for path in label_csvs:
         df = pd.read_csv(path)
@@ -76,7 +105,16 @@ def read_labels(label_csvs: Iterable[Path]) -> pd.DataFrame:
 
 
 def filter_false_tips(labels: pd.DataFrame, cfg: Optional[dict]) -> pd.DataFrame:
-    """Drop the spurious tip the Davis gauge logs around 06:00 (see config)."""
+    """Drops the spurious tip the Davis gauge logs around 06:00.
+
+    Args:
+        labels: Labels from :func:`read_labels`.
+        cfg: ``dataset.false_tip_filter`` section with ``enabled``, ``start``,
+            ``end`` (``HH:MM``) and ``value_mm``. None or disabled keeps all.
+
+    Returns:
+        Labels without rows of exactly ``value_mm`` between ``start`` and ``end``.
+    """
     if not cfg or not cfg.get("enabled"):
         return labels
     start = time.fromisoformat(cfg["start"])
@@ -90,9 +128,24 @@ def filter_false_tips(labels: pd.DataFrame, cfg: Optional[dict]) -> pd.DataFrame
 
 # ----------------------------------------------------------------- stitching
 class WindowStitcher:
-    """Cuts the audio of ``[end - window_sec, end)`` out of the clips."""
+    """Cuts the audio of ``[end - window_sec, end)`` out of a set of clips.
+
+    Attributes:
+        clips: Clips sorted by start time.
+        starts: Start times of ``clips``, for binary search.
+        sr: Sample rate the audio is loaded at.
+        window: Window length.
+        max_clip: Longest clip duration, bounds the search for overlapping clips.
+    """
 
     def __init__(self, clips: List[Clip], sampling_rate: int, window_sec: float):
+        """Initialises the stitcher.
+
+        Args:
+            clips: Clips sorted by start time, from :func:`list_clips`.
+            sampling_rate: Rate in Hz to resample the audio to.
+            window_sec: Window length in seconds.
+        """
         self.clips = clips
         self.starts = [c.start for c in clips]
         self.sr = sampling_rate
@@ -101,10 +154,30 @@ class WindowStitcher:
         self._load = lru_cache(maxsize=64)(self._load_uncached)
 
     def _load_uncached(self, path: Path) -> np.ndarray:
+        """Loads a clip resampled to ``sr`` (wrapped in an LRU cache as ``_load``).
+
+        Args:
+            path: Wav file.
+
+        Returns:
+            Mono float32 samples.
+        """
         import librosa
         return librosa.load(str(path), sr=self.sr)[0]
 
     def window_audio(self, end: datetime) -> np.ndarray:
+        """Returns the audio recorded in ``[end - window, end)``.
+
+        Clips that only partly overlap the window contribute just the
+        overlapping part. Gaps between clips are not filled, so the result
+        can be shorter than the window.
+
+        Args:
+            end: End of the window (the label time).
+
+        Returns:
+            Concatenated float32 samples, possibly empty.
+        """
         start = end - self.window
         lo = bisect.bisect_left(self.starts, start - self.max_clip)
         hi = bisect.bisect_left(self.starts, end)
@@ -121,7 +194,21 @@ class WindowStitcher:
 
 
 def prepare(audio_dirs: List[Path], label_csvs: List[Path], out_dir: Path, cfg: dict) -> Path:
-    """Build ``out_dir/windows/*.npy`` + ``index.csv`` + ``dataset.json``."""
+    """Builds a dataset: ``windows/*.npy``, ``index.csv`` and ``dataset.json``.
+
+    Args:
+        audio_dirs: Folders of timestamp-named wav clips.
+        label_csvs: Davis label CSVs.
+        out_dir: Output folder (absolute or repo-relative); created if missing.
+        cfg: Loaded config (uses ``audio``, ``window_sec`` and ``dataset``).
+
+    Returns:
+        The absolute output folder.
+
+    Raises:
+        ValueError: If ``seq_len`` is longer than a window, or no clips or
+            labels are found.
+    """
     sr = int(cfg["audio"]["sampling_rate"])
     window_sec = float(cfg["window_sec"])
     seq_len = int(cfg["dataset"]["seq_len"])
@@ -171,7 +258,15 @@ def prepare(audio_dirs: List[Path], label_csvs: List[Path], out_dir: Path, cfg: 
 
 # ------------------------------------------------------------- training use
 def load_dataset(dataset_dir) -> Tuple[pd.DataFrame, dict]:
-    """Index (with absolute ``path`` column) and metadata of a prepared dataset."""
+    """Loads a dataset built by :func:`prepare`.
+
+    Args:
+        dataset_dir: Dataset folder (absolute or repo-relative).
+
+    Returns:
+        A tuple ``(index, meta)``: the index with an added absolute ``path``
+        column, and the contents of ``dataset.json``.
+    """
     dataset_dir = resolve(dataset_dir)
     meta = json.loads((dataset_dir / META_FILE).read_text())
     index = pd.read_csv(dataset_dir / INDEX_FILE)
@@ -180,7 +275,17 @@ def load_dataset(dataset_dir) -> Tuple[pd.DataFrame, dict]:
 
 
 def balance_zeros(index: pd.DataFrame, zero_ratio: Optional[float], seed: int = 0) -> pd.DataFrame:
-    """Keep ``ceil(zero_ratio * non_zero)`` randomly chosen dry windows (None keeps all)."""
+    """Subsamples dry (zero-rain) windows.
+
+    Args:
+        index: Dataset index with a ``target`` column.
+        zero_ratio: Dry windows to keep, as a fraction of the rainy windows
+            (rounded up). None keeps everything.
+        seed: Random seed for choosing the dry windows.
+
+    Returns:
+        All rainy windows plus the chosen dry ones, sorted by time.
+    """
     if zero_ratio is None:
         return index
     wet = index[index["target"] != 0]
@@ -192,6 +297,19 @@ def balance_zeros(index: pd.DataFrame, zero_ratio: Optional[float], seed: int = 
 
 
 def split(index: pd.DataFrame, test_size: float, seed: int = 0) -> Tuple[pd.DataFrame, pd.DataFrame]:
+    """Randomly splits windows into train and test sets.
+
+    Args:
+        index: Dataset index.
+        test_size: Fraction (or count) of windows for the test set.
+        seed: Random seed; the same seed gives the same split.
+
+    Returns:
+        A tuple ``(train, test)``, each sorted by time.
+
+    Raises:
+        ValueError: If there are fewer than 2 windows.
+    """
     from sklearn.model_selection import train_test_split
 
     if len(index) < 2:

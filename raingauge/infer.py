@@ -18,10 +18,22 @@ ESTIMATE_HEADER = ["time", "rainfall_estimate"]
 
 def infer_folder(est: RainfallEstimator, audio_dir: Path, out_csv: Path,
                  clip_sec: float, window_sec: float) -> int:
-    """
-    Group the clips in ``audio_dir`` chronologically into windows of
-    ``window_sec / clip_sec`` files and estimate each window. Rows are
-    timestamped with the end of the window's last clip. Returns the window count.
+    """Estimates rainfall for a folder of recorded clips.
+
+    Clips are sorted by time and grouped into consecutive blocks of
+    ``window_sec / clip_sec`` files. Each block is estimated and the row is
+    timestamped with the end of its last clip. Leftover clips that do not
+    fill a block are ignored.
+
+    Args:
+        est: Loaded estimator.
+        audio_dir: Folder of timestamp-named wav clips.
+        out_csv: CSV to append ``time, rainfall_estimate`` rows to.
+        clip_sec: Length of each clip in seconds.
+        window_sec: Window length in seconds.
+
+    Returns:
+        The number of windows estimated.
     """
     clips_per_window = max(1, int(round(window_sec / clip_sec)))
     wavs = sorted(Path(audio_dir).glob("*.wav"), key=lambda p: parse_timestamp_name(p.name))
@@ -41,7 +53,18 @@ def infer_folder(est: RainfallEstimator, audio_dir: Path, out_csv: Path,
 
 def infer_live(cfg: dict, est: RainfallEstimator, out_csv: Path, hours: Optional[float] = None,
                stop: Optional[threading.Event] = None) -> None:
-    """Record from the microphone and estimate every ``window_sec`` (nothing is saved but the CSV)."""
+    """Records from the microphone and estimates rainfall every ``window_sec``.
+
+    Only the estimates are saved, not the audio. Blocks until ``hours`` have
+    passed, ``stop`` is set, or the process is interrupted.
+
+    Args:
+        cfg: Loaded config (uses ``audio`` and ``window_sec``).
+        est: Loaded estimator.
+        out_csv: CSV to append ``time, rainfall_estimate`` rows to.
+        hours: Stop after this long; None runs until stopped.
+        stop: Event that ends the loop when set.
+    """
     from .audio import AudioRecorder
 
     window_sec = float(cfg["window_sec"])

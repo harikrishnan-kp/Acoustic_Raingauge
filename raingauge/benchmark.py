@@ -19,6 +19,26 @@ COLUMNS = ["name", "feature", "model", "mae", "rmse", "r2", "pearson", "spearman
 
 def benchmark(cfg: dict, dataset_dir, only: Optional[List[str]] = None,
               out_dir: Optional[Path] = None) -> pd.DataFrame:
+    """Trains and evaluates every experiment in ``benchmark.experiments``.
+
+    Each experiment is a dict with a ``name`` plus ``train.*`` overrides.
+    All experiments share the seed, so they use the same split. A failing
+    experiment is recorded in the ``error`` column and the rest continue.
+    The summary is rewritten after every experiment.
+
+    Args:
+        cfg: Loaded config.
+        dataset_dir: Dataset built by ``prepare``.
+        only: Names of the experiments to run; None runs all.
+        out_dir: Output folder. Defaults to ``runs/benchmark_<time>``; each
+            experiment gets a subfolder.
+
+    Returns:
+        The summary table, sorted by MAE (failures last).
+
+    Raises:
+        ValueError: If ``only`` names an unknown experiment.
+    """
     from .train import train
 
     experiments = cfg["benchmark"]["experiments"]
@@ -53,6 +73,15 @@ def benchmark(cfg: dict, dataset_dir, only: Optional[List[str]] = None,
 
 
 def _write_summary(rows, out_dir: Path) -> pd.DataFrame:
+    """Writes ``summary.csv`` and ``summary.md``.
+
+    Args:
+        rows: One dict per experiment.
+        out_dir: Benchmark folder.
+
+    Returns:
+        The summary table, sorted by MAE (failures last).
+    """
     df = pd.DataFrame(rows).reindex(columns=COLUMNS)
     df = df.sort_values("mae", na_position="last").reset_index(drop=True)
     df.to_csv(out_dir / "summary.csv", index=False)
@@ -61,6 +90,14 @@ def _write_summary(rows, out_dir: Path) -> pd.DataFrame:
 
 
 def _markdown(df: pd.DataFrame) -> str:
+    """Formats the summary table as Markdown.
+
+    Args:
+        df: Summary table.
+
+    Returns:
+        A Markdown table; floats are shown with 3 decimals, NaN as empty.
+    """
     cols = ["name", "feature", "model", "mae", "rmse", "r2", "pearson", "spearman",
             "mape_rain_pct", "total_error_pct", "error"]
     lines = ["| " + " | ".join(cols) + " |", "|" + "---|" * len(cols)]

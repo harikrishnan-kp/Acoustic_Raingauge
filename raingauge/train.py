@@ -21,11 +21,32 @@ logger = logging.getLogger(__name__)
 
 def make_sequence(paths, targets, feature: str, sr: int, params: dict, seq_len: int,
                   batch_size: int, shuffle: bool = False, seed: int = 0):
-    """Keras data loader: loads saved windows and computes the feature on the fly."""
+    """Creates a Keras data loader over saved audio windows.
+
+    Windows are loaded from ``.npy`` files and the feature is computed per
+    batch, so features never have to be stored.
+
+    Args:
+        paths: ``.npy`` window files.
+        targets: Rainfall in mm for each window.
+        feature: Feature name.
+        sr: Sample rate of the windows in Hz.
+        params: Extra arguments for the feature extractor.
+        seq_len: Samples per model input; windows are cropped or padded to it.
+        batch_size: Windows per batch.
+        shuffle: Shuffle the order at the start and after every epoch.
+        seed: Random seed for shuffling.
+
+    Returns:
+        A ``keras.utils.Sequence`` yielding ``(features, targets)`` batches.
+    """
     import keras
 
     class WindowSequence(keras.utils.Sequence):
+        """Batches of (feature, target) computed from saved windows."""
+
         def __init__(self):
+            """Initialises the order of the windows (shuffled if requested)."""
             super().__init__()
             self.paths = list(paths)
             self.targets = np.asarray(targets, dtype=np.float32)
@@ -35,15 +56,26 @@ def make_sequence(paths, targets, feature: str, sr: int, params: dict, seq_len: 
                 self.rng.shuffle(self.order)
 
         def __len__(self):
+            """Returns the number of batches, including a final partial one."""
             return math.ceil(len(self.paths) / batch_size)
 
         def __getitem__(self, i):
+            """Loads batch ``i``.
+
+            Args:
+                i: Batch index.
+
+            Returns:
+                A tuple ``(x, y)`` with x of shape (batch, feature, time, 1)
+                and y of shape (batch, 1).
+            """
             idx = self.order[i * batch_size:(i + 1) * batch_size]
             x = np.stack([features.extract(feature, _fit(np.load(self.paths[j]), seq_len), sr, params)
                           for j in idx])
             return x, self.targets[idx].reshape(-1, 1)
 
         def on_epoch_end(self):
+            """Reshuffles the order after each epoch if shuffling is on."""
             if shuffle:
                 self.rng.shuffle(self.order)
 
@@ -51,12 +83,42 @@ def make_sequence(paths, targets, feature: str, sr: int, params: dict, seq_len: 
 
 
 def _fit(audio: np.ndarray, seq_len: int) -> np.ndarray:
+    """Keeps the last ``seq_len`` samples, or zero-pads at the start.
+
+    Args:
+        audio: Audio samples.
+        seq_len: Wanted length.
+
+    Returns:
+        Array of length ``seq_len``.
+    """
     if len(audio) >= seq_len:
         return audio[-seq_len:]
     return np.pad(audio, (seq_len - len(audio), 0))
 
 
 def train(cfg: dict, dataset_dir, run_dir: Optional[Path] = None, evaluate: bool = True) -> Path:
+    """Trains a model and saves everything needed to reuse it.
+
+    Balances and splits the dataset, trains with the test split as validation
+    data and keeps the weights with the lowest validation loss. Writes
+    ``run.json``, ``model.weights.h5``, ``history.csv``, ``loss.png``,
+    ``train.csv`` and ``test.csv`` to the run folder.
+
+    Args:
+        cfg: Loaded config; uses the ``train`` and ``features`` sections.
+        dataset_dir: Dataset built by ``prepare``.
+        run_dir: Output folder. Defaults to
+            ``runs/<time>_<feature>_<model>``.
+        evaluate: Evaluate the best weights on the test split afterwards.
+
+    Returns:
+        The absolute run folder.
+
+    Raises:
+        ValueError: If the dataset is too small to split, or the feature or
+            model is unknown or incompatible.
+    """
     import keras
 
     t = cfg["train"]
@@ -118,6 +180,12 @@ def train(cfg: dict, dataset_dir, run_dir: Optional[Path] = None, evaluate: bool
 
 
 def _plot_history(hist: pd.DataFrame, path: Path) -> None:
+    """Plots the training and validation loss per epoch.
+
+    Args:
+        hist: Keras history as a DataFrame with ``loss`` and ``val_loss``.
+        path: PNG file to write.
+    """
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt

@@ -1,5 +1,4 @@
-"""
-Acoustic rain gauge research CLI.
+"""Acoustic rain gauge research CLI.
 
     python -m raingauge collect   [--hours 24] [--no-davis] [--infer --run RUN]
     python -m raingauge prepare   --session data/<session> [--session ...] --out datasets/NAME
@@ -28,6 +27,11 @@ logger = logging.getLogger("raingauge")
 
 
 def build_parser() -> argparse.ArgumentParser:
+    """Builds the argument parser with one sub-command per stage.
+
+    Returns:
+        The configured parser.
+    """
     p = argparse.ArgumentParser(prog="python -m raingauge", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--config", type=Path, help="config YAML (default config/config.yaml)")
@@ -37,6 +41,11 @@ def build_parser() -> argparse.ArgumentParser:
     sub = p.add_subparsers(dest="command", required=True, metavar="command")
 
     def model_args(sp):
+        """Adds the mutually exclusive ``--run`` / ``--weights`` options.
+
+        Args:
+            sp: Sub-command parser to add the options to.
+        """
         g = sp.add_mutually_exclusive_group()
         g.add_argument("--run", help="trained run folder (runs/...)")
         g.add_argument("--weights", help="weight file; uses infer.feature / infer.model from config")
@@ -89,15 +98,32 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _now() -> str:
+    """Returns the current time as ``yyyy_mm_dd_hh_mm_ss`` for folder names."""
     return timestamp_name(datetime.now())[:19]
 
 
 def _estimator(cfg, args):
+    """Loads the estimator selected by ``--run`` or ``--weights``.
+
+    Args:
+        cfg: Loaded config.
+        args: Parsed arguments with ``run`` and ``weights``.
+
+    Returns:
+        A :class:`~raingauge.estimator.RainfallEstimator`.
+    """
     from .estimator import RainfallEstimator
     return RainfallEstimator.from_config(cfg, run=args.run, weights=args.weights)
 
 
 def cmd_collect(cfg, args, stop):
+    """Runs ``collect``: records a session, also logging to ``collect.log`` in it.
+
+    Args:
+        cfg: Loaded config, with ``--set`` overrides applied.
+        args: Parsed command-line arguments.
+        stop: Event that ends long-running loops when set.
+    """
     from .collect import collect, new_session_dir
 
     est = _estimator(cfg, args) if args.infer else None
@@ -108,6 +134,16 @@ def cmd_collect(cfg, args, stop):
 
 
 def cmd_prepare(cfg, args, stop):
+    """Runs ``prepare``: builds a dataset from sessions or audio/label folders.
+
+    Args:
+        cfg: Loaded config, with ``--set`` overrides applied.
+        args: Parsed command-line arguments.
+        stop: Event that ends long-running loops when set.
+
+    Raises:
+        SystemExit: If no audio or no labels are given.
+    """
     from .collect import LABEL_FILE
     from .dataset import prepare
 
@@ -120,6 +156,13 @@ def cmd_prepare(cfg, args, stop):
 
 
 def cmd_train(cfg, args, stop):
+    """Runs ``train`` with the CLI options overriding the ``train`` section.
+
+    Args:
+        cfg: Loaded config, with ``--set`` overrides applied.
+        args: Parsed command-line arguments.
+        stop: Event that ends long-running loops when set.
+    """
     from .train import train
 
     cfg = merged(cfg, "train", feature=args.feature, model=args.model, epochs=args.epochs,
@@ -128,6 +171,13 @@ def cmd_train(cfg, args, stop):
 
 
 def cmd_infer(cfg, args, stop):
+    """Runs ``infer`` on a folder of clips or live from the microphone.
+
+    Args:
+        cfg: Loaded config, with ``--set`` overrides applied.
+        args: Parsed command-line arguments.
+        stop: Event that ends long-running loops when set.
+    """
     from .infer import infer_folder, infer_live
 
     est = _estimator(cfg, args)
@@ -140,6 +190,16 @@ def cmd_infer(cfg, args, stop):
 
 
 def cmd_evaluate(cfg, args, stop):
+    """Runs ``evaluate`` for a run, or for estimates against Davis labels.
+
+    Args:
+        cfg: Loaded config, with ``--set`` overrides applied.
+        args: Parsed command-line arguments.
+        stop: Event that ends long-running loops when set.
+
+    Raises:
+        SystemExit: If neither ``--run`` nor ``--estimates`` with ``--labels`` is given.
+    """
     from .evaluate import compare_with_labels, evaluate_run
 
     if args.run:
@@ -151,6 +211,13 @@ def cmd_evaluate(cfg, args, stop):
 
 
 def cmd_benchmark(cfg, args, stop):
+    """Runs ``benchmark`` over the configured experiments.
+
+    Args:
+        cfg: Loaded config, with ``--set`` overrides applied.
+        args: Parsed command-line arguments.
+        stop: Event that ends long-running loops when set.
+    """
     from .benchmark import benchmark
 
     if args.epochs:
@@ -164,10 +231,27 @@ COMMANDS = {"collect": cmd_collect, "prepare": cmd_prepare, "train": cmd_train,
 
 
 def _raise_interrupt(signum, frame):
+    """SIGTERM handler that raises ``KeyboardInterrupt`` so cleanup code runs.
+
+    Args:
+        signum: Signal number.
+        frame: Current stack frame.
+
+    Raises:
+        KeyboardInterrupt: Always.
+    """
     raise KeyboardInterrupt
 
 
 def main(argv=None) -> int:
+    """Parses arguments, loads the config and runs the selected command.
+
+    Args:
+        argv: Arguments without the program name; defaults to ``sys.argv[1:]``.
+
+    Returns:
+        Exit code: 0 on success, 130 if interrupted.
+    """
     args = build_parser().parse_args(argv)
     configure_logging(args.log_level)
     cfg = load_config(args.config, args.overrides)
