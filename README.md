@@ -20,11 +20,13 @@ raingauge/             python package, run with `python -m raingauge <command>`
   collect.py           data collection session on the Pi
   dataset.py           pair clips with labels, cut windows, balance, split
   features.py          stft / mfcc / chroma / logmel
-  models.py            baselines (cnn_lstm, lstm) + edge models (ds_cnn, ds_cnn_attn, tcn,
-                       crnn_small, segment_cnn)
+  models.py            baselines (cnn_lstm, lstm) + edge models (ds_cnn, ds_cnn_attn, tcn, crnn_small, segment_cnn)
   edge.py              TFLite export, model size and latency    
   estimator.py         load a model, estimate rainfall from audio
-  train.py, evaluate.py, infer.py, benchmark.py
+  train.py
+  evaluate.py
+  infer.py
+  benchmark.py
 scripts/setup_pi.sh    install recording dependencies on the Raspberry Pi
 test/                  unit + integration tests (hardware tests are opt-in)
 ```
